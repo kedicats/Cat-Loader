@@ -14,6 +14,21 @@ A ZIP should contain one top-level folder with a unique, short name. The loader 
 
 Keep all three at the same level. Use a short, unique folder name. Avoid a second wrapper folder when exporting the ZIP.
 
+## Examples
+
+- [loader_info](../examples/loader_info/main.lua) prints the loader build, game target and API version when enabled.
+- [session_timer](../examples/session_timer/main.lua) adds up update intervals and logs the total when disabled. It measures callback time, including updates while paused.
+
+From the repository root, create a separate archive for each example.
+
+```sh
+cd examples
+python3 -m zipfile -c loader_info.zip loader_info
+python3 -m zipfile -c session_timer.zip session_timer
+```
+
+At the main menu, enable **Options → Cat Loader → Modloader Settings → Log Panel**. Import each ZIP through **Mods → Add Mod**. Check the startup line, wait a few seconds and disable **session_timer** to see its elapsed time.
+
 ## Lua callbacks
 
 Define callbacks as global functions in `main.lua` so the loader can find them in your mod's environment.

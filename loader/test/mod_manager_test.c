@@ -150,6 +150,20 @@ int main(int argc, char **argv) {
     struct dirent *entry;
     while ((entry = readdir(dir))) assert(strncmp(entry->d_name, ".import-", 8));
     closedir(dir);
+    /* Import the documented examples with a local log sink and API metadata. */
+    run(L, "messages={};function log(s) messages[#messages+1]=s end;"
+           "il2cpp={loader_target='8D',loader_version='Test Loader',version='0.11.3'}");
+    assert(mm_import("loader_info.zip", name, error) && !strcmp(name, "loader_info"));
+    assert(load_mod(L, name));
+    run(L, "assert(messages[1]=='[loader_info] Test Loader | target 8D | API 0.11.3')");
+    assert(mm_import("session_timer.zip", name, error) && !strcmp(name, "session_timer"));
+    assert(load_mod(L, name));
+    Mod *timer = &g_mods[g_nmods - 1];
+    update_component(L, timer, 0.25);
+    update_component(L, timer, 1.25);
+    assert(unload_mod(L, name));
+    run(L, "assert(#messages==2 and messages[2]=='[session_timer] Active for 1.5 seconds')");
+    puts("PASS Lua examples import, startup, timed updates and shutdown");
     lua_close(L);
     printf("PASS icons, native folder moves, ZIP hot load, deferred ZIP activation, config reload, and failed-import cleanup\n");
 }

@@ -80,7 +80,7 @@ def main():
         def compile_one(source):
             name = sha256(str(source).encode()).hexdigest()[:10] + "-" + source.stem + ".o"
             obj = directory / name
-            run(clang, "-c", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", *flags, source, "-o", obj)
+            run(clang, "-c", f"-ffile-prefix-map={ROOT.parent}=.", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", *flags, source, "-o", obj)
             return obj
 
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -106,11 +106,27 @@ def main():
     data = target.read_bytes()
     for source in ("credit.lua", "netlib.lua", "error_console.lua", "mod_manager.lua"):
         assert (ROOT / "loader/builtin" / source).read_bytes() + b"\0" in data, source
+    notices = out / "licenses"
+    notices.mkdir(exist_ok=True)
+    for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
+        shutil.copyfile(ROOT.parent / "third_party" / dependency / "LICENSE", notices / filename)
     for name in ("LICENSE", "shadowhook/src/main/cpp/third_party/xdl/LICENSE",
                  "shadowhook/src/main/cpp/third_party/lss/LICENSE"):
         dest = out / "licenses" / ("ShadowHook.txt" if name == "LICENSE" else Path(name).parent.name + ".txt")
-        dest.parent.mkdir(exist_ok=True)
         shutil.copyfile(project / name, dest)
+    # These BSD notices are in headers, outside ShadowHook's LICENSE.
+    for header in ("queue.h", "tree.h"):
+        text = (shadow / "third_party/bsd" / header).read_text()
+        notice, end, _ = text.partition("*/")
+        if not end or "Copyright" not in notice:
+            raise ValueError("Missing notice in " + header)
+        (notices / (header + ".txt")).write_text(notice + "*/\n")
+    # xdl sources carry a newer copyright year than the packaged LICENSE.
+    text = (shadow / "third_party/xdl/xdl.c").read_text()
+    header = text.split("\n\n", 1)[0]
+    if "Copyright" not in header or "Permission is hereby granted" not in header:
+        raise ValueError("Missing xdl notice")
+    (notices / "xdl-source.txt").write_text(header + "\n")
     assert data[:6] == b"\x7fELF\x01\x01" and data[18:20] == b"\x28\x00"
     dynamic = subprocess.check_output([toolchain / "llvm-readelf", "-d", target], text=True)
     assert {line.split("[")[1].split("]")[0] for line in dynamic.splitlines() if "(NEEDED)" in line} == {

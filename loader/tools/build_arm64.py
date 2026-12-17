@@ -7,6 +7,7 @@ resolves the resulting imports against its real libc/libm/libdl/liblog.
 """
 import argparse
 import hashlib
+import shutil
 import json
 import os
 import re
@@ -47,7 +48,7 @@ def main():
     flags=['--target=aarch64-linux-android24','-nostdinc','-isystem',str(headers)]
     for path in (bionic/'arch-arm64/include',bionic/'include',bionic.parent/'libm/include',bionic/'kernel/uapi',bionic/'kernel/uapi/asm-arm64',bionic/'kernel/android/uapi'):
         flags+=['-isystem',str(path)]
-    flags+=['-fPIC','-O2','-fvisibility=hidden','-mno-outline-atomics','-fno-stack-protector',
+    flags+=['-ffile-prefix-map='+str(ROOT.parent)+'=.','-fPIC','-O2','-fvisibility=hidden','-mno-outline-atomics','-fno-stack-protector',
             '-fno-builtin-sprintf','-fno-builtin-vsprintf',
             '-DLUA_USE_LINUX','-I'+str(tool/'jni'),'-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT.parent),'-I'+str(ROOT.parent/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
     if args.game=="6B":flags.append("-DML_GAME_6B")
@@ -101,6 +102,10 @@ def main():
     version=re.search(r'^#define ML_LOADER_VERSION "([^"]+)"',(ROOT/'loader/src/modloader.c').read_text(),re.M).group(1)
     assert b'modloadersettgins.txt' in data and version.encode()+b'\0' in data
     assert b'g_stage' not in data and b'stage 0: baska' not in data
+    notices = out / "licenses"
+    notices.mkdir(exist_ok=True)
+    for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
+        shutil.copyfile(ROOT.parent / "third_party" / dependency / "LICENSE", notices / filename)
     report={'target':'aarch64-linux-android24','compiler':subprocess.check_output([str(clang),'--version'],env=env,text=True).splitlines()[0],
             'binary_bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'page_alignment':16384,
             'link_strategy':'Bionic API24 headers, link-only stubs; real Android system libraries at runtime',

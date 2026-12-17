@@ -25,7 +25,8 @@ do
   python3 tools/build_arm64.py --game "$game" || exit 1
   python3 tools/audit_elf.py || exit 1
   python3 tools/build_armv7.py --game "$game" --ndk "${ANDROID_NDK_ROOT:?Set the NDK path}" || exit 1
-  mkdir -p "out/$game/lib/arm64-v8a" "out/$game/lib/armeabi-v7a"
+  mkdir -p "out/$game/lib/arm64-v8a" "out/$game/lib/armeabi-v7a" "out/$game/licenses"
+  cp out/armeabi-v7a/licenses/*.txt "out/$game/licenses/"
   cp out/libmodloader.so "out/$game/lib/arm64-v8a/"
   cp out/armeabi-v7a/libmodloader.so "out/$game/lib/armeabi-v7a/"
 done
@@ -35,4 +36,11 @@ Each target now has its own `out/<game>/lib/` tree. Always pass the game explici
 
 ## Third-party notices
 
-Keep the [Lua](../third_party/lua-5.5.0/LICENSE) and [miniz](../third_party/miniz/LICENSE) notices with binary distributions. For ARMv7 also include the notices in `out/armeabi-v7a/licenses/` for [ShadowHook v2.0.0](https://github.com/bytedance/android-inline-hook/tree/v2.0.0), xdl and lss.
+Ship the generated `licenses/` directory with each binary package. The ARM64 build writes notices to `out/licenses/`. The ARMv7 build writes the combined set to `out/armeabi-v7a/licenses/`.
+
+| Dependency | Terms and attribution |
+| --- | --- |
+| [Lua 5.5](../third_party/lua-5.5.0/LICENSE) | MIT, Lua.org and PUC-Rio |
+| [miniz](../third_party/miniz/LICENSE) | MIT, RAD Game Tools, Valve Software, Rich Geldreich and Tenacious Software |
+| [ShadowHook 2.0.0](https://github.com/bytedance/android-inline-hook/tree/v2.0.0) and xdl | MIT, ByteDance and HexHacking Team |
+| ShadowHook headers | BSD-3-Clause for Google's lss and the University of California queue header. BSD-2-Clause for Niels Provos's tree header. |

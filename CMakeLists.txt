@@ -10,6 +10,6 @@ add_library(modloader SHARED loader/loader/src/modloader.c loader/loader/src/dia
   third_party/miniz/miniz.c third_party/miniz/miniz_zip.c third_party/miniz/miniz_tinfl.c ${LUA_SOURCES})
 target_include_directories(modloader PRIVATE loader/loader/src third_party/lua-5.5.0/src third_party/miniz .)
 target_compile_definitions(modloader PRIVATE LUA_USE_LINUX MINIZ_NO_ZLIB_APIS MINIZ_NO_DEFLATE_APIS)
-target_compile_options(modloader PRIVATE -O2 -fvisibility=hidden -mno-outline-atomics -fno-builtin-sprintf -fno-builtin-vsprintf)
+target_compile_options(modloader PRIVATE "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=." -O2 -fvisibility=hidden -mno-outline-atomics -fno-builtin-sprintf -fno-builtin-vsprintf)
 target_link_options(modloader PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now)
 target_link_libraries(modloader PRIVATE log dl m)

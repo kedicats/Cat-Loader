@@ -43,6 +43,9 @@ def manager_fixtures(folder):
         'Example Mod.zip':[('main.lua','return true'),('icon.png',png(1025,1))],
         'Other.zip':[('other/main.lua','return true')],
     }
+    for example in ('loader_info', 'session_timer'):
+        main=ROOT.parent/'examples'/example/'main.lua'
+        fixtures[example+'.zip']=[(example+'/main.lua',main.read_bytes())]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore',message='Duplicate name:')
         for name,entries in fixtures.items():
