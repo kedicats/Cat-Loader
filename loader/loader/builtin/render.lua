@@ -1,0 +1,424 @@
+-- Android 8D. The world camera has an assist target, but the HUD camera
+-- renders straight to the color buffer. Use the game's own Master mask and
+-- OutlinePx pass on that camera. Never mutate a game's material or renderer.
+local C = setmetatable({}, {__index=function(t,n)
+    local k=assert(il2cpp.class("UnityEngine."..n),n)
+    rawset(t,n,k)
+    return k
+end})
+local EVENT=20 -- CameraEvent.AfterEverything, before the virtual camera
+local textures,explicit,blocks={},{},{}
+local scratchBlock
+local pending,ring,cursor={},{},0
+local ctx,post,scene,outlineId,roots
+local watched={}
+local untilCheck,untilDiscovery,elapsed=0,0,0
+local lastError,announced
+local function alive(o)
+    if not o or type(o)=="function" then return false end
+    local ptr=o.m_CachedPtr
+    return type(ptr)=="number" and ptr~=0
+end
+local function id(o) return o:GetInstanceID() end
+local function destroy(x)
+    if x then pcall(function() C.Object.Destroy(x) end) end
+end
+-- Authors supply the actual light map. The caller owns the returned copy.
+-- No synthesized map, inherited albedo emission, or edits to shared materials.
+function il2cpp.emissive_material(source,lightMap,color)
+    local copy
+    local ok,err=pcall(function()
+        assert(alive(source) and alive(lightMap),"expected a live material and emission texture")
+        local sh=source.shader
+        assert(alive(sh) and sh.name=="ULTRAKILL/Master" and sh.isSupported,"Master required")
+        assert(source:HasProperty("_EmissiveTex") and source:HasProperty("_UseAlbedoAsEmissive")
+            and (not color or source:HasProperty("_EmissiveColor")),"emission properties unavailable")
+        copy=il2cpp.new(C.Material,source)
+        copy:EnableKeyword("EMISSIVE")
+        copy:SetInt("_UseAlbedoAsEmissive",0)
+        copy:SetTexture("_EmissiveTex",lightMap)
+        if color then copy:SetColor("_EmissiveColor",color) end
+        assert(copy:IsKeywordEnabled("EMISSIVE") and copy:GetTexture("_EmissiveTex")==lightMap and
+               copy:GetFloat("_UseAlbedoAsEmissive")==0,"emission binding failed")
+    end)
+    if not ok then destroy(copy);return nil,tostring(err) end
+    return copy
+end
+local function detach()
+    local a=ctx
+    if not a or not a.cb then return end
+    if a.attached then
+        local ok=pcall(function()
+            if alive(a.cam) then a.cam:RemoveCommandBuffer(EVENT,a.cb) end
+        end)
+        if not ok then pcall(function()a.cb:Clear()end) end
+        a.attached=false
+    end
+    a.signature=nil
+end
+local function release()
+    watched={}
+    local a=ctx
+    if not a then return end
+    detach()
+    ctx=nil
+    if a.cb then pcall(function() a.cb:Dispose() end) end
+    for _,m in pairs(a.materials) do destroy(m) end
+    destroy(a.composite)
+    for _,t in ipairs(a.targets) do
+        pcall(function()t:Release()end)
+        destroy(t)
+    end
+end
+local function allocate(a)
+    local rti=C["Rendering.RenderTargetIdentifier"]
+    local function target()
+        local t=il2cpp.new(C.RenderTexture,a.width,a.height,0)
+        a.targets[#a.targets+1]=t
+        t.filterMode=0
+        assert(t:Create(),"render target allocation failed")
+        return t
+    end
+    local scratch=target()
+    local mask=target()
+    a.colors=il2cpp.array(rti,{rti.op_Implicit(scratch),rti.op_Implicit(mask)})
+    a.private={rti.op_Implicit(scratch),rti.op_Implicit(mask)}
+    a.output=rti.op_Implicit(a.main)
+    a.z=rti.op_Implicit(a.depth)
+    a.composite=il2cpp.new(C.Material,a.shader)
+    a.composite:SetFloat("_DebugOutlineData",0)
+    a.composite:SetFloat("_OutlinesEnabled",1)
+    assert(a.composite.passCount>=4 and a.composite:GetFloat("_OutlinesEnabled")==1,"OutlinePx unavailable")
+    a.cb=il2cpp.new(C["Rendering.CommandBuffer"])
+    a.cb.name="Cat Loader / HUD assist"
+end
+local function maskMaterial(a,shader,cull)
+    local key=id(shader).."/"..cull
+    local m=a.materials[key]
+    if m then return m end
+    -- Only this private material selects the native mask-producing variant.
+    -- Neither a global keyword nor the skin's lighting changes.
+    m=il2cpp.new(C.Material,shader)
+    a.materials[key]=m
+    m:DisableKeyword("_FOG_OFF")
+    m:DisableKeyword("_FOG_TRANSPARENT")
+    m:EnableKeyword("_FOG_ON")
+    m:EnableKeyword("ENEMY")
+    m:SetFloat("_ZWrite",0)
+    m:SetFloat("_CullMode",cull)
+    m:SetFloat("_Outline",1)
+    assert(m:IsKeywordEnabled("ENEMY") and m:GetFloat("_Outline")==1 and m:GetFloat("_ZWrite")==0,
+           "Master cannot emit a read-only depth mask")
+    return m
+end
+-- Mirror PostProcessV2_Handler.SetupOutlines. Keep uniforms on private
+-- materials, one per recorded distance, so later passes cannot change them.
+local steps={8,4,2,1,0.5}
+local function configureDistance(a,width)
+    if width<=1 or a.noDistance then return 1 end
+    if a.distance==width then return width end
+    local ok=pcall(function()
+        for i,step in ipairs(steps) do
+            if not a.materials[i] then
+                local m=il2cpp.new(C.Material,a.shader)
+                a.materials[i]=m
+                m:SetFloat("_TestDistance",step)
+                assert(m:GetFloat("_TestDistance")==step)
+            end
+        end
+        -- One distance unit is 1/16, stored as 16/255 in an 8-bit target.
+        -- Leave 1.0 reserved for the shader's unreachable-distance sentinel.
+        local threshold=math.min(15,width)*256/255
+        a.composite:SetFloat("_OutlineDistance",threshold)
+        assert(math.abs(a.composite:GetFloat("_OutlineDistance")-threshold)<.001)
+    end)
+    if not ok then
+        a.noDistance=true
+        log("HUD assist: distance uniforms unavailable, using native single-pixel pass")
+        return 1
+    end
+    a.distance=width
+    return width
+end
+local function wideOutline(a,cb)
+    -- Same two private targets as the mask pass. Never sample the destination.
+    cb:Blit(a.targets[2],a.private[1],a.composite,0)
+    local src=1
+    for i=1,#steps do
+        cb:Blit(a.targets[src],a.private[3-src],a.materials[i],1)
+        src=3-src
+    end
+    cb:Blit(a.targets[src],a.output,a.composite,2)
+end
+-- Unique nonzero bit sets separate touching slots. Order sparse masks
+-- first to avoid drawing extra geometry on common two- and four-part guns.
+local membership={1}
+local function maskCount(n)
+    local groups=1
+    while (1<<groups)<=n do
+        local bit=1<<groups
+        if not membership[bit] then
+            membership[bit]=bit
+            for i=1,bit-1 do membership[bit+i]=bit|membership[i] end
+        end
+        groups=groups+1
+    end
+    return groups
+end
+local function record(a,draws,signature)
+    local width=configureDistance(a,math.min(15,math.max(1,tonumber(post.distance) or 1)))
+    signature=width..":"..signature
+    if a.signature==signature and a.attached then return end
+    detach()
+    local cb=a.cb
+    cb:Clear()
+    -- A union erases every boundary between touching renderers. Only split
+    -- real renderer/submesh draws. Bound the number of fullscreen passes.
+    table.sort(draws,function(x,y)
+        if x.rid~=y.rid then return x.rid<y.rid end
+        return x.slot<y.slot
+    end)
+    local groups=maskCount(#draws)
+    local function mask(bit)
+        cb:SetRenderTarget(a.colors,a.z)
+        cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
+        for i,v in ipairs(draws) do
+            local code=membership[i]
+            if bit==0 or (code & bit)~=0 then
+                cb:DrawRenderer(v.r,maskMaterial(a,v.sh,v.cull),v.slot,0)
+            end
+        end
+    end
+    if width>1 then
+        mask(0)
+        wideOutline(a,cb)
+    end
+    if width==1 or groups>1 then
+        for group=1,groups do
+            mask(1 << (group-1))
+            cb:Blit(a.targets[2],a.output,a.composite,3)
+        end
+    end
+    cb:SetRenderTarget(a.output,a.z)
+    a.attached=true
+    a.cam:AddCommandBuffer(EVENT,cb)
+    a.signature=signature
+    if not announced then
+        log("HUD assist attached using native OutlinePx, width="..width..", slots="..#draws)
+        announced=true
+    end
+end
+local function consume(events)
+    if not events then return false end
+    local dirty=false
+    if not outlineId then outlineId=C.Shader.PropertyToID("_Outline") end
+    for _,e in ipairs(events) do
+        local owner,obj,key,v=e[1],e[2],e[3],e[4]
+        if key=="@block" and alive(obj) then
+            local rid=id(obj)
+            if obj.gameObject.layer==13 then
+                local was=blocks[rid]
+                scratchBlock=scratchBlock or il2cpp.new(C.MaterialPropertyBlock)
+                if v==-1 then obj:GetPropertyBlock(scratchBlock)
+                else obj:GetPropertyBlock(scratchBlock,v) end
+                local value
+                if scratchBlock:HasFloat(outlineId) then value=scratchBlock:GetFloat(outlineId)>.75 end
+                if value~=nil or was then
+                    if not was then was={owner=owner,obj=obj,slots={}};blocks[rid]=was end
+                    if was.slots[v]~=value or was.owner~=owner then dirty=true end
+                    was.slots[v]=value;was.owner=owner
+                    if not next(was.slots) then blocks[rid]=nil end
+                end
+            end
+        elseif key==nil and alive(obj) then
+            -- Do not retain icons or scan the scene just because an image loaded.
+            local k=id(obj)
+            cursor=cursor%512+1
+            if ring[cursor] and pending[ring[cursor]]==cursor then pending[ring[cursor]]=nil end
+            ring[cursor]=k; pending[k]=cursor
+        elseif key=="@primary" and alive(obj) and alive(v) and pending[id(v)] then
+            local sh=obj.shader
+            if alive(sh) and sh.name=="ULTRAKILL/Master" and obj.mainTexture==v then
+                local tid=id(v)
+                local old=textures[tid]
+                if not old or old.owner~=owner or old.obj~=v then dirty=true end
+                textures[tid]={owner=owner,obj=v}
+            end
+        elseif (key=="_Outline" or key==outlineId) and alive(obj) then
+            local mid,enabled=id(obj),(tonumber(v) or 0)>.75
+            local old=explicit[mid]
+            if not old or old.enabled~=enabled or old.obj~=obj or old.owner~=owner then dirty=true end
+            explicit[mid]={owner=owner,enabled=enabled,obj=obj}
+        end
+    end
+    return dirty
+end
+local function prune(pool,owners)
+    for k,item in pairs(pool) do
+        if owners[item.owner]==nil then owners[item.owner]=_render_owner_alive(item.owner) end
+        if not owners[item.owner] or not alive(item.obj) then pool[k]=nil end
+    end
+end
+-- Unity uses a per-slot block instead of the renderer block when present.
+-- Read the applied copy, never retain a mod's reusable property block.
+local function selected(m,r,rid,index)
+    if blocks[rid] then
+        if r.HasPropertyBlock and r:HasPropertyBlock() then
+            scratchBlock=scratchBlock or il2cpp.new(C.MaterialPropertyBlock)
+            r:GetPropertyBlock(scratchBlock,index)
+            if scratchBlock.isEmpty then r:GetPropertyBlock(scratchBlock) end
+            if scratchBlock:HasFloat(outlineId) then return scratchBlock:GetFloat(outlineId)>.75 end
+        end
+    end
+    local state=explicit[id(m)]
+    if state then return state.enabled end
+    local tex=m.mainTexture
+    return alive(tex) and textures[id(tex)]~=nil
+end
+-- DrawRenderer does not honor GameObject visibility changes after recording.
+-- Check only known skinned HUD objects between the more expensive scene scans.
+local function visible(r,go)
+    return go.activeInHierarchy and r.enabled and go.layer==13 and r.forceRenderingOff~=true
+end
+local function changed()
+    for _,v in pairs(watched) do
+        if not alive(v.r) or visible(v.r,v.go)~=v.shown then return true end
+    end
+    return false
+end
+local function gather(r,draws,parts,seen)
+    if not alive(r) then return end
+    local go=r.gameObject
+    if not go or go.layer~=13 then return end
+    local rid=id(r)
+    if seen[rid] then return end
+    seen[rid]=true
+    watched[rid]=nil
+    local materials=r.sharedMaterials
+    if type(materials)~="table" then return end
+    local mesh
+    for i,m in pairs(materials) do
+        if alive(m) then
+            local sh=m.shader
+            if alive(sh) and sh.name=="ULTRAKILL/Master" and sh.isSupported and selected(m,r,rid,i-1) then
+                if not mesh then
+                    mesh=r.sharedMesh
+                    if not alive(mesh) then
+                        local mf=go:GetComponent(C.MeshFilter)
+                        mesh=mf and mf.sharedMesh
+                    end
+                end
+                if alive(mesh) and i<=mesh.subMeshCount then
+                    local shown=visible(r,go)
+                    watched[rid]={r=r,go=go,shown=shown}
+                    if not shown then return end
+                    local cull=m:GetFloat("_CullMode")
+                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=i-1,cull=cull}
+                    parts[#parts+1]=table.concat({rid,id(mesh),i,id(sh),cull},"/")
+                end
+            end
+        end
+    end
+end
+local function discover(cam)
+    roots={}
+    local function add(o)
+        if alive(o) then
+            local root=o.transform.root.gameObject
+            roots[id(root)]=root
+        end
+    end
+    add(cam)
+    local player=il2cpp.find_object(il2cpp.class("NewMovement"))
+    add(player)
+    untilDiscovery=elapsed+3
+end
+local function sample()
+    local owners={}
+    prune(textures,owners);prune(explicit,owners);prune(blocks,owners)
+    if not next(textures) and not next(explicit) and not next(blocks) then
+        release();roots=nil;post=nil;return
+    end
+    local level=il2cpp.class("SceneHelper").CurrentScene
+    if scene~=level then
+        scene=level;release();roots=nil;post=nil;announced=false
+    end
+    if not alive(post) or not post.enabled or not post.gameObject.activeInHierarchy then
+        release();roots=nil;post=nil
+        for _,p in ipairs(il2cpp.find_objects(il2cpp.class("PostProcessV2_Handler"))) do
+            if p.enabled and alive(p.hudCam) and p.hudCam.enabled then post=p;break end
+        end
+        if not post then untilCheck=elapsed+.7;return end
+    end
+    local cam,main,depth=post.hudCam,post.mainTex,post.depthBuffer
+    local shader=post.outlinePx
+    if not alive(cam) or not cam.enabled or not cam.gameObject.activeInHierarchy or (cam.cullingMask & 8192)==0 or
+       not alive(main) or not alive(depth) or not main:IsCreated() or not depth:IsCreated() or
+       not alive(shader) or shader.name~="ULTRAKILL/OutlinePx" or not shader.isSupported or
+       C.SystemInfo.supportedRenderTargetCount<2 then
+        release();roots=nil;return
+    end
+    local w,h=main.width,main.height
+    if w<1 or h<1 or w~=depth.width or h~=depth.height then release();return end
+    if ctx and (ctx.cam~=cam or ctx.main~=main or ctx.depth~=depth or ctx.shader~=shader or
+        ctx.width~=w or ctx.height~=h or not ctx.targets[1]:IsCreated() or not ctx.targets[2]:IsCreated()) then
+        release();roots=nil
+    end
+    local includeInactive=not roots or elapsed>=untilDiscovery
+    if includeInactive then
+        discover(cam)
+        watched={}
+    else
+        for rid,v in pairs(watched) do
+            if not alive(v.r) then watched[rid]=nil
+            else v.shown=visible(v.r,v.go) end
+        end
+    end
+    local draws,parts,seen={},{},{}
+    for k,root in pairs(roots) do
+        if not alive(root) then roots[k]=nil
+        else
+            for _,r in pairs(root:GetComponentsInChildren(C.Renderer,includeInactive)) do gather(r,draws,parts,seen) end
+        end
+    end
+    if #draws==0 then
+        detach()
+        if ctx and elapsed-ctx.used>2 then release();roots=nil end
+        if not next(watched) then untilCheck=elapsed+.25 end
+        return
+    end
+    if not ctx then
+        ctx={cam=cam,main=main,depth=depth,shader=shader,width=w,height=h,materials={},targets={}}
+        allocate(ctx)
+    end
+    ctx.used=elapsed
+    local source=post.outlineMat
+    if alive(source) then
+        local color=source:GetColor("_OutlineColor")
+        if type(color)=="table" and color.a and color.a>0 then
+            local token=table.concat({color.r,color.g,color.b,color.a},"/")
+            if ctx.color~=token then ctx.composite:SetColor("_OutlineColor",color);ctx.color=token end
+        end
+    end
+    table.sort(parts)
+    record(ctx,draws,table.concat(parts,","))
+end
+function on_update(dt)
+    elapsed=elapsed+dt
+    local events=_take_render_events()
+    -- Unity 2021 port uses outlineProcessor, without OutlinePx or CB.Blit.
+    if il2cpp.loader_target=="6B" then return end
+    if not events and not ctx and not next(textures) and not next(explicit) and not next(blocks) then return end
+    local ok,err=pcall(function()
+        local dirty=consume(events)
+        if dirty then untilDiscovery=0 end
+        if (elapsed>=untilCheck or dirty or changed()) and (ctx or next(textures) or next(explicit) or next(blocks)) then
+            untilCheck=elapsed+.10;sample()
+        end
+    end)
+    if not ok then
+        release();post=nil;roots=nil;untilCheck=elapsed+2
+        if lastError~=tostring(err) then lastError=tostring(err);log("HUD assist inactive: "..lastError) end
+    end
+end
+function on_shutdown() release() end

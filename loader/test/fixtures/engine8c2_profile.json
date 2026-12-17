@@ -1,0 +1,20 @@
+{
+  "manager": {
+    "rva": 6171564,
+    "bytes": 12,
+    "sha256": "ab3a922185269459ef669a12ce59be34ba2f0623f65bb071b230b12bb6aed5be"
+  },
+  "lookup": {
+    "rva": 6178264,
+    "bytes": 96,
+    "sha256": "9a68b6d6ba9e5ed41c64014129f2fe853676ef357e897ab5335a76b0c8ce9e9c"
+  },
+  "activate": {
+    "rva": 6175976,
+    "bytes": 112,
+    "sha256": "936ce40edbf0d52b982ee314147eb79f306980d496ddfa3b257a5650231d9364"
+  },
+  "build_id": "2a6aa8ca1a4dd30f",
+  "module_sha256": "5303cbd262e8878dcadff89eac95bc73965c5aae9e9fd8cd906a6ac2dfbf8220",
+  "vtable_rva": 20131296
+}

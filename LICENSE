@@ -1,0 +1,33 @@
+Ultrakill Cat Loader
+Proprietary source terms
+Copyright (c) 2026 Mister Cat. All rights reserved.
+
+These terms cover only original source code, scripts, documentation and
+other material for which Mister Cat holds the applicable rights ("Project
+Material"). Access to this repository does not grant a development license.
+
+Unless Mister Cat has expressly authorized you in writing, you may not
+copy, modify, distribute, publish, sublicense, sell, incorporate, or make
+derivative works of Project Material. You may not remove attribution or
+claim authorship of Project Material.
+
+In particular, you may not use any Project Material, in whole or in part,
+directly or through a port, translation, adaptation or other derivative,
+to design, build, train a code generator for, improve, maintain or
+distribute another mod loader, whether private or public, commercial or
+noncommercial. This restriction applies to forks and competing and
+noncompeting loaders alike.
+
+Do not share the repository, its contents or access credentials.
+Permission to use a separately released binary or write independent mods
+against published APIs does not grant permission to reuse loader source.
+These terms do not prohibit independent mod development using public
+API documentation.
+
+Third-party material remains governed by its respective licenses.
+Nothing here restricts rights that cannot be excluded under applicable
+law or claims ownership of game assets, third-party code or independently
+developed implementations that do not use protected Project Material.
+
+Project Material is provided as is, without warranties to the extent
+permitted by applicable law.
