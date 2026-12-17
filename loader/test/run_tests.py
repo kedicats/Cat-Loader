@@ -33,15 +33,15 @@ def png(width, height):
 def manager_fixtures(folder):
     inbox=Path(folder)/'inbox';inbox.mkdir()
     fixtures={
-        'Online.zip':[('ModLoader/mods/online/main.lua','_G.starts=(_G.starts or 0)+1\nfunction on_stop() _G.stops=(_G.stops or 0)+1 end'),
-            ('ModLoader/mods/online/online.cfg','# unchanged\r\nname=alpha\r\n'),
-            ('ModLoader/mods/online/icon.png',png(32,16)),
-            ('ModLoader/mods/online/v5/asset.dat','nested asset'),('Source/online/main.lua','error("wrong root")')],
+        'Sample.zip':[('ModLoader/mods/sample/main.lua','_G.starts=(_G.starts or 0)+1\nfunction on_stop() _G.stops=(_G.stops or 0)+1 end'),
+            ('ModLoader/mods/sample/sample.cfg','# unchanged\r\nname=alpha\r\n'),
+            ('ModLoader/mods/sample/icon.png',png(32,16)),
+            ('ModLoader/mods/sample/v5/asset.dat','nested asset'),('Source/sample/main.lua','error("wrong root")')],
         'Traversal.zip':[('demo/main.lua','return true'),('demo/../../outside','blocked')],
         'Broken.zip':[('broken/main.lua','local !')],
         'Duplicate.zip':[('demo/main.lua','return true'),('demo/data.dat','one'),('demo/data.dat','two')],
         'Example Mod.zip':[('main.lua','return true'),('icon.png',png(1025,1))],
-        'CamFix.zip':[('camfix/main.lua','return true')],
+        'Other.zip':[('other/main.lua','return true')],
     }
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore',message='Duplicate name:')
@@ -126,13 +126,13 @@ def main():
     report={'version':version,'utc':datetime.now(timezone.utc).isoformat(),'passed':True,
             'results':results,'source_sha256':end,'source_unchanged':True,'lua':'5.5.0',
             'address_sanitizer':True,'undefined_behavior_sanitizer':True,'leak_sanitizer':False,
-            'android_tested':False,'unity_tested':False,'exact_uploaded_source_match':False,'source_baseline_received':True,'prior_beta1_device_report_received':True,
+            'android_tested':False,'unity_tested':False,
             'test_sha256':{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
-                           for p in sorted((ROOT/'test').rglob('*'))if p.is_file()},
+                           for p in sorted((ROOT/'test').rglob('*')) if p.is_file() and '__pycache__' not in p.parts},
             'limits':['Host mocks cover managed API contracts and register dispatch, not native ARM64 trampolines.',
                       'No Unity rendering, device touch routing or actual game scene lifecycle executed.',
                       'LeakSanitizer is disabled under the execution environment ptrace; fixture native objects also have no Unity GC.',
-                      'The supplied 8c2 APK and menu hierarchy were inspected; host fixtures cannot prove Android rendering or FPS.']}
+                      'Host fixtures cannot verify Android graphics or frame rates.']}
     (validation/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
     print('All host checks passed; Android/Unity verification remains pending.')
 

@@ -1,45 +1,38 @@
 # Ultrakill Cat Loader
 
-Private source repository maintained by **Mister Cat**. The current snapshot is **1.7 Beta**, with Lua API **0.11.3**.
+**1.7 Beta** · Android · Lua 5.5 · IL2CPP API 0.11.3
 
-| Android target | ARM64 | ARMv7 | Features |
+Cat Loader lets you install Lua mods from a ZIP, change their settings and manage them inside ULTRAKILL on Android. **Mister Cat** maintains the project.
+
+[Lua API overview](docs/MODDING.md) · [Build the loader](docs/BUILDING.md) · [Community Discord](https://example.invalid/local)
+
+## Choose your build
+
+Match the loader to the **game version** and the **game process architecture**. A 64-bit phone can run a 32-bit game.
+
+| Game | 64-bit library | 32-bit library | What changes |
 | --- | --- | --- | --- |
-| 8D | Build available | Build available | Online bridge and native HUD outline integration |
-| 6B | Build available | Build available | Legacy settings layout. Online and the 8D HUD pass are disabled. |
+| **8D** | `arm64-v8a` | `armeabi-v7a` | Native HUD outline integration |
+| **6B** | `arm64-v8a` | `armeabi-v7a` | Legacy settings layout and game-specific rendering path |
 
-## Development policy
+Both builds expose the same Lua API version. A mod that relies on specific game classes, scenes or shaders may still need a separate version for each game.
 
-External contributions are closed. Do not copy this code into another mod loader. See [LICENSE](LICENSE). Keep this repository private. Publish mod author documentation separately.
+## Manage mods in the game
 
-## Build and test
+Start with a copy of the game that already includes Cat Loader. Back up your saves and use ZIPs from authors you trust. Mods execute code inside the game.
 
-Use Linux with Python 3.12, GCC, Make and the Android NDK r27d. Run from the repository root.
+1. Open **Options → Cat Loader → Mods → Add Mod**.
+2. Select the mod ZIP in Android Files. Leave it compressed.
+3. Open **Installed** and select the mod. Use **Config** for its settings or **Disable** to turn it off.
 
-```sh
-cd loader
-python3 tools/embed_builtin.py
-python3 test/run_tests.py
-python3 tools/setup_toolchain.py
-python3 tools/build_arm64.py --game 8D
-python3 tools/build_armv7.py --game 8D --ndk "$ANDROID_NDK_ROOT"
-```
+Changes queued during a level take effect when you return to the main menu. **Remove** moves the mod to **Removed**, where you can restore it. Permanent deletion also removes its settings.
 
-For 6B use `--game 6B` on both build commands. Copy each target's outputs before switching versions. The builds reuse the same paths.
+## Troubleshooting
 
-| Output | APK destination |
-| --- | --- |
-| `out/libmodloader.so` | `lib/arm64-v8a/libmodloader.so` |
-| `out/armeabi-v7a/libmodloader.so` | `lib/armeabi-v7a/libmodloader.so` |
+- **No file picker** — Put the ZIP in `ModLoader/inbox/`, open **Add Mod**, then select the ZIP and **Install** from the fallback list.
+- **No settings** — Check that the mod provides a configuration file. The preferred filename is `mod.cfg`.
+- **Mod failed to start** — Open **Options → Cat Loader → Modloader Settings → Log Panel**. It toggles immediately in the main menu or while paused. For reports, include the game version, architecture, mod version and relevant lines from `modloader.log`. Redact personal paths and network addresses.
 
-Host tests exercise the bridge and simulated game objects. Test both ABIs on Android before releasing. APKs, signing keys, the standalone Online mod and device logs are excluded.
+## License
 
-## Source layout
-
-- [Native runtime](loader/loader/src) contains the bridge, hooks and mod lifecycle.
-- [Built-in Lua](loader/loader/builtin) contains the UI, console and render integration. Regenerate embedded data after edits.
-- [Android picker](loader/loader/android) contains the Java source for the embedded file picker.
-- [Tests](loader/test) contain native and Lua fixtures.
-
-## Third-party materials
-
-[Lua](third_party/lua-5.5.0/LICENSE) and [miniz](third_party/miniz/LICENSE) retain their licenses. The ARMv7 build retrieves [ShadowHook v2.0.0](https://github.com/bytedance/android-inline-hook/tree/v2.0.0). Retain applicable notices in binary distributions. [KindLevelLoader](loader/test/fixtures/KindLevelLoader) is a separate compatibility test fixture and is excluded from the proprietary license. This is an independent fan project.
+This independent fan project is maintained by Mister Cat. External contributions are closed. The [proprietary license](LICENSE) prohibits using protected project material to create another mod loader. Independent Lua mods are welcome. [Third-party notices](docs/BUILDING.md#third-party-notices) apply separately.

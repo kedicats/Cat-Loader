@@ -61,50 +61,50 @@ int main(int argc, char **argv) {
 
     run(L,
         "assert(#_mods.list(true) >= 4)\n"
-        "assert(_mods.install('Online.zip'))\n"
+        "assert(_mods.install('Sample.zip'))\n"
         "local ok,msg=_mods.schedule('../outside',0,2);assert(not ok and msg)\n");
     wait_for_import();
     run(L,
         "local state,msg=_mods.status();assert(state==2,msg)\n"
-        "local row=_mods.list(false)[1];assert(row.name=='online' and row.folder==0 and row.loaded and starts==1)\n"
-        "local icon,w,h=_mods.icon('online',0);assert(type(icon)=='userdata' and w==32 and h==16)\n"
-        "assert(_mods.icon('../online',0)==nil and _mods.icon('online',3)==nil)\n"
-        "assert(_mods.configs('online',0)[1]=='online.cfg')\n"
-        "local before=assert(_mods.config('online',0,'online.cfg'))\n"
+        "local row=_mods.list(false)[1];assert(row.name=='sample' and row.folder==0 and row.loaded and starts==1)\n"
+        "local icon,w,h=_mods.icon('sample',0);assert(type(icon)=='userdata' and w==32 and h==16)\n"
+        "assert(_mods.icon('../sample',0)==nil and _mods.icon('sample',3)==nil)\n"
+        "assert(_mods.configs('sample',0)[1]=='sample.cfg')\n"
+        "local before=assert(_mods.config('sample',0,'sample.cfg'))\n"
         "assert(before=='# unchanged\\r\\nname=alpha\\r\\n')\n"
-        "assert(not _mods.config('online',0,'online.cfg','stale','corrupt'))\n"
-        "assert(_mods.config('online',0,'online.cfg',before,'# unchanged\\r\\nname=beta\\r\\n'))\n"
-        "assert(_mods.schedule('online',0,1));assert(_mods.list(false)[1].pending==1)\n"
-        "assert(_mods.schedule('online',0,-1));assert(_mods.list(false)[1].pending==nil)\n"
-        "assert(_mods.schedule('online',0,1))");
-    mm_path(path, MM_ENABLED, "online");
+        "assert(not _mods.config('sample',0,'sample.cfg','stale','corrupt'))\n"
+        "assert(_mods.config('sample',0,'sample.cfg',before,'# unchanged\\r\\nname=beta\\r\\n'))\n"
+        "assert(_mods.schedule('sample',0,1));assert(_mods.list(false)[1].pending==1)\n"
+        "assert(_mods.schedule('sample',0,-1));assert(_mods.list(false)[1].pending==nil)\n"
+        "assert(_mods.schedule('sample',0,1))");
+    mm_path(path, MM_ENABLED, "sample");
     assert(mm_directory(path)); /* Lua continues to use its original MOD_DIR. */
-    assert(unload_mod(L, "online"));
+    assert(unload_mod(L, "sample"));
     mm_apply_actions();
     run(L,
-        "local row=_mods.list(false)[1];assert(row.name=='online' and row.folder==1 and row.pending==nil)\n"
-        "assert(_mods.config('online',1,'online.cfg')=='# unchanged\\r\\nname=beta\\r\\n')\n"
-        "assert(_mods.icon('online',0)==nil and _mods.icon('online',1)~=nil)\n"
-        "assert(_mods.schedule('online',1,2))");
+        "local row=_mods.list(false)[1];assert(row.name=='sample' and row.folder==1 and row.pending==nil)\n"
+        "assert(_mods.config('sample',1,'sample.cfg')=='# unchanged\\r\\nname=beta\\r\\n')\n"
+        "assert(_mods.icon('sample',0)==nil and _mods.icon('sample',1)~=nil)\n"
+        "assert(_mods.schedule('sample',1,2))");
     mm_apply_actions();
-    run(L, "assert(_mods.list(false)[1].folder==2);assert(_mods.schedule('online',2,1))");
+    run(L, "assert(_mods.list(false)[1].folder==2);assert(_mods.schedule('sample',2,1))");
     mm_apply_actions();
-    run(L, "assert(_mods.list(false)[1].folder==1);assert(_mods.schedule('online',1,0))");
+    run(L, "assert(_mods.list(false)[1].folder==1);assert(_mods.schedule('sample',1,0))");
     mm_apply_actions();
-    assert(load_mod(L, "online") && g_nmods == 1);
+    assert(load_mod(L, "sample") && g_nmods == 1);
     run(L,
         "assert(_mods.list(false)[1].loaded and starts==2 and stops==1)\n"
-        "assert(_mods.change('online',0,1));assert(stops==2 and not _mods.list(false)[1].loaded)\n"
-        "assert(_mods.change('online',1,0));assert(starts==3 and _mods.list(false)[1].loaded)\n"
-        "assert(_mods.change('online',0,2));assert(stops==3 and _mods.list(false)[1].folder==2)");
+        "assert(_mods.change('sample',0,1));assert(stops==2 and not _mods.list(false)[1].loaded)\n"
+        "assert(_mods.change('sample',1,0));assert(starts==3 and _mods.list(false)[1].loaded)\n"
+        "assert(_mods.change('sample',0,2));assert(stops==3 and _mods.list(false)[1].folder==2)");
     assert(g_nmods == 0);
     char name[64], error[192];
-    assert(mm_import("Online.zip", name, error) && !strcmp(name,"online"));
-    assert(!mm_import("Online.zip", name, error) && strstr(error, "already installed"));
-    run(L, "assert(_mods.change('online',0,2))");
-    mm_path(path, MM_REMOVED, "online (2)");
+    assert(mm_import("Sample.zip", name, error) && !strcmp(name,"sample"));
+    assert(!mm_import("Sample.zip", name, error) && strstr(error, "already installed"));
+    run(L, "assert(_mods.change('sample',0,2))");
+    mm_path(path, MM_REMOVED, "sample (2)");
     assert(mm_directory(path));
-    run(L, "assert(_mods.delete('online (2)'))");
+    run(L, "assert(_mods.delete('sample (2)'))");
     assert(!mm_import("Traversal.zip", name, error) && strstr(error, "unsafe path"));
     assert(!mm_import("Broken.zip", name, error) && strstr(error, "syntax error"));
     assert(!mm_import("Duplicate.zip", name, error) && strstr(error, "extraction failed"));
@@ -121,26 +121,26 @@ int main(int argc, char **argv) {
     assert(mm_directory(path));
     run(L, "assert(_mods.reload_mod('Example Mod'))");
     assert(g_nmods == 1);
-    assert(mm_import("CamFix.zip", name, error) && !strcmp(name, "camfix"));
-    snprintf(path, sizeof path, "%s/mods/camfix/mod.cfg.txt", g_dir);
+    assert(mm_import("Other.zip", name, error) && !strcmp(name, "other"));
+    snprintf(path, sizeof path, "%s/mods/other/mod.cfg.txt", g_dir);
     write_file(path, "test=1");
-    run(L, "assert(_mods.configs('camfix',0)[1]=='mod.cfg.txt' and _mods.config('camfix',0,'mod.cfg.txt')=='test=1')");
-    snprintf(path, sizeof path, "%s/mods/camfix/mod.cfg", g_dir);
+    run(L, "assert(_mods.configs('other',0)[1]=='mod.cfg.txt' and _mods.config('other',0,'mod.cfg.txt')=='test=1')");
+    snprintf(path, sizeof path, "%s/mods/other/mod.cfg", g_dir);
     write_file(path, "test=2");
-    run(L, "local c=_mods.configs('camfix',0);assert(#c==1 and c[1]=='mod.cfg' and _mods.config('camfix',0,'mod.cfg')=='test=2')");
-    run(L, "assert(_mods.icon('online',2) and not _mods.icon('camfix',0) and not _mods.icon('Example Mod',0))");
+    run(L, "local c=_mods.configs('other',0);assert(#c==1 and c[1]=='mod.cfg' and _mods.config('other',0,'mod.cfg')=='test=2')");
+    run(L, "assert(_mods.icon('sample',2) and not _mods.icon('other',0) and not _mods.icon('Example Mod',0))");
     char icon_path[MM_PATH + 16], valid_icon[MM_PATH + 16];
-    mm_path(path, MM_ENABLED, "camfix");
+    mm_path(path, MM_ENABLED, "other");
     snprintf(icon_path, sizeof icon_path, "%s/icon.png", path);
-    mm_path(path, MM_REMOVED, "online");
+    mm_path(path, MM_REMOVED, "sample");
     snprintf(valid_icon, sizeof valid_icon, "%s/icon.png", path);
     assert(symlink(valid_icon, icon_path) == 0);
-    run(L, "assert(not _mods.icon('camfix',0))");
+    run(L, "assert(not _mods.icon('other',0))");
     assert(unlink(icon_path) == 0);
     write_file(icon_path,"not a PNG");
-    run(L, "assert(not _mods.icon('camfix',0))");
-    run(L, "assert(_mods.delete('online'));for _,m in ipairs(_mods.list(false))do assert(m.name~='online')end");
-    mm_path(path, MM_REMOVED, "online");
+    run(L, "assert(not _mods.icon('other',0))");
+    run(L, "assert(_mods.delete('sample'));for _,m in ipairs(_mods.list(false))do assert(m.name~='sample')end");
+    mm_path(path, MM_REMOVED, "sample");
     assert(mm_destination_free(path));
     mm_path(path, MM_ENABLED, "broken");
     assert(mm_destination_free(path));

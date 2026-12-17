@@ -132,8 +132,8 @@ kind('UnityEngine.Sprite').Create=function(texture,rect,pivot)
   return last_custom
 end
 local notices={}
-local state={name='online',folder=0,loaded=true}
-local missing={name='sample',folder=0,loaded=true}
+local state={name='sample',folder=0,loaded=true}
+local missing={name='unillustrated',folder=0,loaded=true}
 local broken={name='zbroken',folder=0,loaded=true}
 local bytes='; test comment\r\n[general]\r\nname = First User ; unchanged\r\nport=7777'
 local installs,finished,picker=0,false,nil
@@ -155,59 +155,59 @@ local env=setmetatable({
       return 0
     end},
   _mods={list=function(packs)
-      return packs and {{name='CamFix.zip',folder=3}} or deleted and {missing,broken} or {state,missing,broken}
+      return packs and {{name='Other.zip',folder=3}} or deleted and {missing,broken} or {state,missing,broken}
     end,
     icon=function(name,folder)
       icon_reads=icon_reads+1
-      if name=='online' and folder==state.folder then return 'custom PNG',48,24 end
+      if name=='sample' and folder==state.folder then return 'custom PNG',48,24 end
       if name=='zbroken' then return 'damaged',48,24 end
     end,
     schedule=function(name,from,to)
-      assert(name=='online' and from==state.folder)
+      assert(name=='sample' and from==state.folder)
       state.pending=to>=0 and to or nil
       return true
     end,
     change=function(name,from,to)
-      assert(name=='online' and from==state.folder)
+      assert(name=='sample' and from==state.folder)
       state.folder=to
       state.loaded=to==0
       return true,'Changed'
     end,
-    delete=function(name)assert(name=='online' and state.folder==2);deleted=true;return true,'Deleted.'end,
+    delete=function(name)assert(name=='sample' and state.folder==2);deleted=true;return true,'Deleted.'end,
     pick=function()picker='waiting';return true end,
     pick_poll=function()
       local result=picker
       if result=='waiting' then return end
       picker=nil
-      if result=='file' then return 'file','/cache/modloader-picker-test.zip','CamFix.zip' end
+      if result=='file' then return 'file','/cache/modloader-picker-test.zip','Other.zip' end
       return result
     end,
-    configs=function(name,folder)assert(name=='online' and folder==0);return{'mod.cfg'}end,
+    configs=function(name,folder)assert(name=='sample' and folder==0);return{'mod.cfg'}end,
     config=function(name,folder,file,prev,next_value)
-      assert(name=='online' and folder==0 and file=='mod.cfg')
+      assert(name=='sample' and folder==0 and file=='mod.cfg')
       if not prev then return bytes end
       assert(prev==bytes)
       bytes=next_value
       return true
     end,
     install=function(name,path,defer)
-      assert(name=='CamFix.zip' and path=='/cache/modloader-picker-test.zip' and defer)
+      assert(name=='Other.zip' and path=='/cache/modloader-picker-test.zip' and defer)
       installs=installs+1
       return true
     end,
     status=function()
       if not finished then return 1 end
       staged=true
-      return 3,'camfix will install at the main menu.'
+      return 3,'other will install at the main menu.'
     end,
     apply_install=function()
       if not staged then return end
       assert(scene.CurrentScene=='Main Menu' and (not scene.PendingScene or scene.PendingScene==''))
       applied,staged=applied+1,false
-      return true,'Installed camfix.'
+      return true,'Installed other.'
     end,
     reload_mod=function(name)
-      assert(name=='online' and state.folder==0)
+      assert(name=='sample' and state.folder==0)
       reloaded=reloaded+1
       return true
     end},
@@ -235,7 +235,7 @@ assert(node('Tab'):GetComponent(kind('UnityEngine.UI.Image')).pixelsPerUnitMulti
   'MODS uses the oversized default sliced-sprite corners')
 assert(node('Tab'):GetComponent(kind('UnityEngine.UI.Image')).sprite==sprite)
 tap('Tab')
-assert(node('Page').activeInHierarchy and caption('Row1')=='online')
+assert(node('Page').activeInHierarchy and caption('Row1')=='sample')
 local function row_icon(i)return node('RowIcon'..i):GetComponent(kind('UnityEngine.UI.Image')) end
 for i=1,3 do env.on_update(.1) end
 assert(row_icon(1).sprite==last_custom and row_icon(1).preserveAspect and not row_icon(1).raycastTarget)
@@ -296,7 +296,7 @@ assert(installs==0)
 tap('Import');picker='file';env.on_update(.2)
 assert(installs==1)
 finished=true;env.on_update(.2)
-assert(node('Status'):GetComponent(kind('TMPro.TextMeshProUGUI')).text=='Installed camfix.')
+assert(node('Status'):GetComponent(kind('TMPro.TextMeshProUGUI')).text=='Installed other.')
 tap('Reload');assert(scene_reloads==0 and caption('Action1')=='RELOAD')
 tap('Action2');assert(scene_reloads==0 and node('Reload').activeInHierarchy)
 tap('Reload');tap('Action1');assert(scene_reloads==1 and not node('Page').activeSelf)

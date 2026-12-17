@@ -106,12 +106,12 @@ def main():
             'link_strategy':'Bionic API24 headers, link-only stubs; real Android system libraries at runtime',
             'needed':sorted(lib+'.so' for lib in libraries),'undefined_system_symbols':sorted(external),
             'compiled_sources':len(sources),'warnings':warnings,'android_tested':False,
-            'exact_uploaded_source_match':False,'uses_archived_source_projection':False,'source_baseline_received':True,
+            'game':args.game,
             'source_sha256':{os.path.relpath(p,ROOT):hashlib.sha256(p.read_bytes()).hexdigest()
                              for p in sorted([*(ROOT/'loader').rglob('*'),*(ROOT.parent.glob('*.inc')),*(ROOT.parent.glob('*.h')),ROOT.parent/'ukmap_core.c'])if p.is_file()}}
     (ROOT/'validation/arm64_build.json').write_text(json.dumps(report,indent=2)+'\n')
     (ROOT/'validation/arm64_build_warnings.txt').write_text(''.join(warnings))
-    print(json.dumps({k:report[k]for k in ('target','binary_bytes','sha256','compiled_sources','android_tested','exact_uploaded_source_match')},indent=2))
+    print(json.dumps({k:report[k]for k in ('target','binary_bytes','sha256','compiled_sources','android_tested','game')},indent=2))
 
 
 if __name__=='__main__':main()

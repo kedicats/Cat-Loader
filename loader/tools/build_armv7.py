@@ -1,4 +1,4 @@
-"""Build the Android 8c2 ARMv7 loader and its pinned ARM/Thumb backend."""
+"""Build the Android 8D or 6B ARMv7 loader and its pinned ARM/Thumb backend."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -118,7 +118,7 @@ def main():
     }
     for old_dependency in ("libshadowhook.so", "libshadowhook_nothing.so"):
         (out / old_dependency).unlink(missing_ok=True)
-    print(json.dumps({"target": "armeabi-v7a", "android_api": 24,
+    print(json.dumps({"game": args.game, "target": "armeabi-v7a", "android_api": 24,
                       "sha256": {target.name: sha256(data).hexdigest()}}, indent=2))
 
 

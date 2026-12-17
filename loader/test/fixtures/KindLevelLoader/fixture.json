@@ -1,9 +1,0 @@
-{
-  "source": "User-uploaded KindLevelLoader.zip; unmodified scripts for load preflight regression, not game simulation",
-  "sha256": {
-    "runtime.lua": "25e517b7d256687adf6b0bbd3bae8f5ef22eddf6a39a558634138285f475a561",
-    "load_budget.lua": "c694cc18c30a28fcf380bdfffac58a79ba5d8b65311ef485d3438835ec12d380",
-    "preview_capture.lua": "07a6f7468314917124fa72ecf3259541ee36e361b81558ba176251212f8d4e46",
-    "pride_initial_reset_policy.lua": "331b626ee180a124f3ed6b4254b37edadb27ebf4260ed9d428435541806b63fd"
-  }
-}

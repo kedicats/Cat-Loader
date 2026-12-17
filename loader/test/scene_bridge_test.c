@@ -117,9 +117,17 @@ int main(void){
     int queries=resolver_calls;EXPECT(script("for i=1,300 do assert(mapbridge.scene_active())end"));EXPECT(resolver_calls==queries);
 
     if(!failures){
-        EXPECT(script("MOD_DIR='test/fixtures/KindLevelLoader';local R=assert(loadfile(MOD_DIR..'/runtime.lua','t',_G))();local function stub()return{}end;local r=R({VERSION='fixture'},{api=il2cpp},{},{},{},stub,stub,stub,stub,stub,{},{},mapbridge,stub,stub);r:load('unchanged-upload');assert(r.phase=='loading'and type(r.task)=='thread')"));
+        /* Exercise the scene API directly without importing a mod runtime. */
+        reset_fixture(3);
+        EXPECT(script(cap_script));
+        EXPECT(script("local co=coroutine.create(function() "
+                      "local b=mapbridge; assert(not b.scene_create('TestScene')); local h=assert(b.scene_create('UKMAP_TestScene')); "
+                      "coroutine.yield(h); assert(b.scene_unload(h)) end); "
+                      "local ok,h=coroutine.resume(co); assert(ok,h); assert(mapbridge.scene_loaded(h)); "
+                      "assert(coroutine.resume(co)); assert(coroutine.status(co)=='dead'); "
+                      "assert(not mapbridge.scene_loaded(h))"));
         EXPECT(script("local J=assert(io.open('test/fixtures/original_api_contract.json')):read('*a');for block,names in J:gmatch('\"([%w_]+)\"%s*:%s*%[(.-)%]')do local api=assert(_G[block]);for name in names:gmatch('\"([^\"]+)\"')do assert(type(api[name])=='function',block..'.'..name)end end;assert(il2cpp.version=='0.11.3'and mapbridge.version=='0.1.0-alpha3')"));
     }
     lua_close(g_L);fclose(g_log);if(failures){fprintf(stderr,"%d scene compatibility failures\n",failures);return 1;}
-    puts("PASS original KindLevelLoader preflight, original public APIs, full/short icalls, stripped getter, managed fallback, late binding and scene lifecycle");return 0;
+    puts("PASS coroutine scene lifecycle, public API contract, full/short icalls, stripped getter, managed fallback, late binding and scene lifecycle");return 0;
 }
