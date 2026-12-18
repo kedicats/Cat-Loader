@@ -72,6 +72,37 @@ int main(){
  color.fields=fields;color.nf=4;
  api(&mat,"Material",0);api(&shader,"Shader",16);api(&mpb,"MaterialPropertyBlock",0);api(&rend,"Renderer",0);
  lua_State*L=g_L;
+#ifndef ML_GAME_6B
+ /* Two triangles form a planar quad split at a UV seam. The third
+  * folds up at a hard edge. Only the latter should get another bit. */
+ HudPoint xyz[]={{0,0,0},{1,0,0},{0,1,0},{0,1,0},{1,0,0},{1,1,0},
+                 {0,0,0},{0,1,0},{0,0,1}};
+ int32_t ids[]={0,1,2,3,4,5,6,7,8};
+ HudFace *surfaces=NULL;
+ int top=lua_gettop(L);
+ assert(hud_groups(L,xyz,9,ids,9,&surfaces)==1);
+ assert(surfaces[0].code==surfaces[1].code && surfaces[0].code!=surfaces[2].code);
+ assert(hud_groups(L,xyz,9,ids,6,&surfaces)==0);
+ assert(hud_groups(L,xyz,8,ids,9,&surfaces)==0);
+ assert(hud_groups(L,xyz,9,ids,8,&surfaces)==0);
+ lua_settop(L,top);
+ MClass vec={"UnityEngine","Vector3",&C_Obj,1,0,12};
+ MClass va={"UnityEngine","Vector3[]",&C_Obj},ia={"System","Int32[]",&C_Obj};
+ va.elem=&vec;ia.elem=&C_I32;
+ va.type=(MType){T_SZARRAY,&va,0};ia.type=(MType){T_SZARRAY,&ia,0};
+ char *v=a_array_new(&vec,9),*ix=a_array_new(&C_I32,9);
+ ((Hdr*)v)->klass=&va;((Hdr*)ix)->klass=&ia;
+ memcpy(v+32,xyz,sizeof xyz);memcpy(ix+32,ids,sizeof ids);
+ lua_pushcfunction(L,hud_surface_masks);push_obj(L,v);push_obj(L,ix);
+ assert(lua_pcall(L,2,1,0)==LUA_OK && lua_rawlen(L,-1)==1);
+ lua_rawgeti(L,-1,1);
+ LObj *result=luaL_checkudata(L,-1,MT_OBJ);
+ assert(a_array_length(result->obj)==3 && !memcmp((char*)result->obj+32,ids+6,12));
+ lua_settop(L,top);
+ lua_pushcfunction(L,hud_surface_masks);push_obj(L,g_cam);push_obj(L,ix);
+ assert(lua_pcall(L,2,1,0)!=LUA_OK);lua_settop(L,top);
+ puts("PASS folded mesh, planar seam, typed index buffers, malformed input");
+#endif
  push_cls(L,&shader);lua_setglobal(L,"s");push_cls(L,&rend);lua_setglobal(L,"rclass");push_cls(L,&C_F32);lua_setglobal(L,"single");push_cls(L,&C_Cam);lua_setglobal(L,"ref");
  push_obj(L,g_cam);lua_setglobal(L,"cam");
  push_obj(L,a_object_new(&mat));lua_setglobal(L,"m");push_obj(L,a_object_new(&mpb));lua_setglobal(L,"b");push_obj(L,a_object_new(&rend));lua_setglobal(L,"r");

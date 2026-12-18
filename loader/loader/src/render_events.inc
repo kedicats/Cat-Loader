@@ -38,3 +38,7 @@ static void render_property_id(lua_State *L,int index){
         luaL_error(L,"Shader.PropertyToID unavailable");
     lua_replace(L,index);
 }
+
+#ifndef ML_GAME_6B
+#include "hud_surfaces.inc"
+#endif

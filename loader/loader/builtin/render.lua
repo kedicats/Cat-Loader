@@ -45,9 +45,107 @@ function il2cpp.emissive_material(source,lightMap,color)
     if not ok then destroy(copy);return nil,tostring(err) end
     return copy
 end
+local maskMaterial
+-- OutlinePx reads a binary mask. Submesh silhouettes alone miss hard
+-- edges inside a single skinned hand or weapon. Use only its own triangles.
+local function clearDetail(a)
+    if a.detailCB then
+        local cb=a.detailCB
+        pcall(function()cb:Clear()end)
+        if a.detailAttached then
+            pcall(function()a.cam:RemoveCommandBuffer(EVENT,cb)end)
+        end
+        pcall(function()cb:Dispose()end)
+    end
+    for _,v in pairs(a.surfaces or {}) do destroy(v.mesh) end
+    a.surfaces=nil;a.detailCB=nil;a.detailAttached=nil;a.detailDraws=nil
+end
+local function pose(s,v)
+    local r=v.r
+    if not alive(r) or r.sharedMesh~=v.mesh then return false end
+    local mesh=s.mesh
+    if not mesh then
+        mesh=il2cpp.new(C.Mesh)
+        s.mesh=mesh
+    end
+    -- The imported mesh need not be CPU-readable. Unity writes the posed
+    -- geometry to a private, readable Mesh. Never change r.sharedMesh.
+    r:BakeMesh(mesh)
+    if not s.indices then
+        assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
+        s.indices=_hud_surface_masks(mesh.vertices,mesh:GetTriangles(v.slot))
+        if not s.indices then return false end
+        s.material=maskMaterial(ctx,v.sh,v.cull)
+        log("HUD surfaces: "..v.mesh.name.." slot="..v.slot.." passes="..#s.indices)
+    end
+    mesh.subMeshCount=#s.indices
+    for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,i-1,false) end
+    s.matrix=r.localToWorldMatrix
+    return true
+end
+local function drawDetails(a)
+    local list=a.detailDraws
+    if not list or a.detailFailed then return end
+    local maxPass=0
+    local cb=a.detailCB
+    if cb then cb:Clear() end
+    for _,v in ipairs(list) do
+        local s=v.surface
+        if s and not s.failed then
+            local ok,ready=pcall(pose,s,v)
+            if ok and ready then maxPass=math.max(maxPass,#s.indices)
+            else
+                if not ok then log("HUD surfaces skipped: "..tostring(ready)) end
+                destroy(s.mesh);s.mesh=nil;s.indices=nil;s.failed=true
+            end
+        end
+    end
+    if maxPass==0 then return end
+    if not cb then
+        cb=il2cpp.new(C["Rendering.CommandBuffer"])
+        a.detailCB=cb
+        cb.name="Cat Loader / HUD surfaces"
+        cb:Clear()
+    end
+    -- All visible parts share the same targets and up to three passes.
+    for i=1,maxPass do
+        cb:SetRenderTarget(a.colors,a.z)
+        cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
+        for _,v in ipairs(list) do
+            local s=v.surface
+            if s and s.indices and s.indices[i] then
+                cb:DrawMesh(s.mesh,s.matrix,s.material,i-1,0)
+            end
+        end
+        cb:Blit(a.targets[2],a.output,a.composite,3)
+    end
+    cb:SetRenderTarget(a.output,a.z)
+    if not a.detailAttached then
+        a.cam:AddCommandBuffer(EVENT,cb)
+        a.detailAttached=true
+    end
+end
+local function prepareDetail(a,draws)
+    if not _hud_surface_masks or a.detailFailed then return end
+    a.surfaces={}
+    a.detailDraws=draws
+    local budget=8192
+    for _,v in ipairs(draws) do
+        if v.skinned then
+            local size=v.mesh.vertexCount
+            local key=v.rid.."/"..v.slot
+            if size and size>=3 and size<=budget and not a.surfaces[key] then
+                budget=budget-size
+                v.surface={}
+                a.surfaces[key]=v.surface
+            end
+        end
+    end
+end
 local function detach()
     local a=ctx
     if not a or not a.cb then return end
+    clearDetail(a)
     if a.attached then
         local ok=pcall(function()
             if alive(a.cam) then a.cam:RemoveCommandBuffer(EVENT,a.cb) end
@@ -93,7 +191,7 @@ local function allocate(a)
     a.cb=il2cpp.new(C["Rendering.CommandBuffer"])
     a.cb.name="Cat Loader / HUD assist"
 end
-local function maskMaterial(a,shader,cull)
+maskMaterial=function(a,shader,cull)
     local key=id(shader).."/"..cull
     local m=a.materials[key]
     if m then return m end
@@ -204,6 +302,11 @@ local function record(a,draws,signature)
     a.attached=true
     a.cam:AddCommandBuffer(EVENT,cb)
     a.signature=signature
+    local ok,err=pcall(prepareDetail,a,draws)
+    if not ok then
+        clearDetail(a);a.detailFailed=true
+        log("HUD surfaces unavailable: "..tostring(err))
+    end
     if not announced then
         log("HUD assist attached using native OutlinePx, width="..width..", slots="..#draws)
         announced=true
@@ -310,14 +413,15 @@ local function gather(r,draws,parts,seen)
     watched[rid]=nil
     local materials=r.sharedMaterials
     if type(materials)~="table" then return end
-    local mesh
+    local mesh,skinned
     for i,m in pairs(materials) do
         if alive(m) then
             local sh=m.shader
             if alive(sh) and sh.name=="ULTRAKILL/Master" and sh.isSupported and selected(m,r,rid,i-1) then
                 if not mesh then
                     mesh=r.sharedMesh
-                    if not alive(mesh) then
+                    skinned=alive(mesh)
+                    if not skinned then
                         local mf=go:GetComponent(C.MeshFilter)
                         mesh=mf and mf.sharedMesh
                     end
@@ -329,7 +433,7 @@ local function gather(r,draws,parts,seen)
                     watched[rid]={r=r,go=go,shown=shown}
                     if not shown then return end
                     local cull=m:GetFloat("_CullMode")
-                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=slot,order=i,cull=cull}
+                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=slot,order=i,cull=cull,mesh=mesh,skinned=skinned}
                     parts[#parts+1]=table.concat({rid,id(mesh),i,slot,id(sh),cull},"/")
                 end
             end
@@ -438,6 +542,13 @@ function on_update(dt)
         if dirty then untilDiscovery=0 end
         if (elapsed>=untilCheck or dirty or changed()) and (ctx or next(textures) or next(explicit) or next(blocks)) then
             untilCheck=elapsed+.10;sample()
+        end
+        if ctx and ctx.detailDraws then
+            local drawn,why=pcall(drawDetails,ctx)
+            if not drawn then
+                clearDetail(ctx);ctx.detailFailed=true
+                log("HUD surface pass unavailable: "..tostring(why))
+            end
         end
     end)
     if not ok then

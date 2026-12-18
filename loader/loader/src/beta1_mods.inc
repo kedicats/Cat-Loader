@@ -178,6 +178,7 @@ static int load_script(lua_State *L,Mod *destination,const char *name,const unsi
     }else if(builtin==4){
 #ifndef ML_GAME_6B
         render_owner=candidate.owner;
+        lua_pushcfunction(L,hud_surface_masks);lua_setfield(L,environment,"_hud_surface_masks");
 #endif
         lua_pushcfunction(L,render_take);lua_setfield(L,environment,"_take_render_events");
         lua_pushcfunction(L,render_alive);lua_setfield(L,environment,"_render_owner_alive");

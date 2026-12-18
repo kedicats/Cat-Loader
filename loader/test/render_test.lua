@@ -239,3 +239,50 @@ assert(not il2cpp.emissive_material(object{shader=outline},emissive))
 r.m_CachedPtr=0;on_update(.011);assert(not camera.buffer)
 on_shutdown();assert(cbCount==0 and created==destroyed and adds==removes)
 print("PASS separate part outlines, distance chain and fallback, emissive clone, 60 fast swaps, forced visibility, cached idle scans, native HUD routing, no stock activation, camera isolation, explicit overrides, reuse, resize, level change, mod unload, allocation failure and recovery")
+
+-- A non-readable, animated, single-slot mesh must still produce an
+-- interior pass. Its cached indices must follow subsequent poses.
+local oldNew,oldAdd,oldRemove=il2cpp.new,camera.AddCommandBuffer,camera.RemoveCommandBuffer
+local detail,topology,poses,inner=nil,0,0,0
+function camera:AddCommandBuffer(event,cb)
+ if cb.name=="Cat Loader / HUD surfaces" then assert(not detail);detail=cb
+ else oldAdd(self,event,cb) end
+end
+function camera:RemoveCommandBuffer(event,cb)
+ if cb==detail then detail=nil else oldRemove(self,event,cb) end
+end
+local imported=object{vertexCount=6,name="Arm",isReadable=false,subMeshCount=1}
+r.sharedMesh=imported;r.m_CachedPtr=777;r.localToWorldMatrix={}
+function r:BakeMesh(mesh)
+ assert(mesh~=imported)
+ poses=poses+1;mesh.pose=poses;mesh.vertexCount=6
+end
+function il2cpp.new(c,...)
+ if c=="Mesh" then
+  created=created+1
+  local m=object{owned=true,isReadable=true,vertices={}}
+  function m:GetTriangles(i)assert(i==0);return {0,1,2,3,4,5}end
+  function m:SetTriangles(t,i,calc)assert(i==0 and #t==3 and not calc)end
+  return m
+ end
+ local x=oldNew(c,...)
+ if c=="Rendering.CommandBuffer" then
+  function x:DrawMesh(mesh,matrix,mask,slot,pass)
+   assert(matrix==r.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and slot==0 and pass==0)
+   inner=inner+1
+  end
+ end
+ return x
+end
+function _hud_surface_masks(v,i)assert(#i==6);topology=topology+1;return {{0,1,2}}end
+events={{8,image},{8,mat,"@primary",image}};scene.CurrentScene="Detail";p.distance=1
+go.activeInHierarchy=true;otherGo.activeInHierarchy=false
+for i=1,10 do r.localToWorldMatrix={frame=i};on_update(i==1 and .3 or .05) end
+assert(camera.buffer and detail and topology==1 and poses==10 and inner==10,logs[#logs])
+assert(detail.passes[1]==3 and imported.subMeshCount==1)
+go.activeInHierarchy=false;on_update(.01);assert(not camera.buffer and not detail)
+function r:BakeMesh()error("bake unavailable")end
+go.activeInHierarchy=true;on_update(.12)
+assert(camera.buffer and not detail,"skinning failure must preserve native silhouette")
+on_shutdown();assert(cbCount==0 and created==destroyed)
+print("PASS animated internal surfaces, cached topology, native mask fallback and cleanup")
