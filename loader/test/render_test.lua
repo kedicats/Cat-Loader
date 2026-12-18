@@ -74,7 +74,7 @@ local function commandBuffer()
   local key=renderer:GetInstanceID()..":"..i
   self.bits[key]=(self.bits[key] or 0) | (1 << (self.groups-1))
   self.last=renderer
-  assert(renderer.gameObject.layer==13 and i>=0 and i<renderer.sharedMesh.subMeshCount and j==0 and m~=mat and m.shader==sh)
+  assert(renderer.gameObject.layer==13 and i>=0 and i<(renderer.sharedMesh or renderer.gameObject:GetComponent("MeshFilter").sharedMesh).subMeshCount and j==0 and m~=mat and m.shader==sh)
   assert(m.ENEMY and m._Outline==1 and m._ZWrite==0)
   draws=draws+1
  end
@@ -354,3 +354,58 @@ for _,fallback in ipairs({true,false}) do
  on_shutdown();assert(cbCount==0 and created==destroyed)
 end
 print("PASS camera hook fallback and native silhouette without hooks")
+
+-- 8D GreenArm and Hook share a VertexLit texture on a detached root.
+local mobile=object{name="Mobile/VertexLit",isSupported=true}
+local green=object{shader=mobile,mainTexture=image}
+local hookRoot=object{GetComponentsInChildren=function()return {r}end}
+local hookArm=object{transform={root={gameObject=hookRoot}}}
+function root:GetComponentsInChildren()return {}end
+function il2cpp.find_object(k)if k=="HookArm" then return hookArm end end
+C["UnityEngine.Shader"].Find=function(n)assert(n=="ULTRAKILL/Master");return sh end
+function il2cpp.hook(_,_,_,_,post)preRender=post;return 0 end
+r.sharedMaterials={green}
+renderFrame=poses+1;r.transform.localToWorldMatrix.m03=renderFrame
+dofile("loader/builtin/render.lua")
+events={{8,image},{8,green,"@primary",image}}
+on_update(.2);preRender(nil,nil,camera)
+assert(camera.buffer and detail and poses==renderFrame and green.shader==mobile)
+on_shutdown();assert(cbCount==0 and created==destroyed)
+
+-- A rigid readable attachment is copied once and follows its transform.
+local filter=object{sharedMesh=imported}
+function go:GetComponent(k)assert(k=="MeshFilter");return filter end
+imported.isReadable=true;r.sharedMesh=nil
+local copies=0
+C["UnityEngine.Object"].Instantiate=function(src)
+ assert(src==imported);copies=copies+1
+ local mesh=il2cpp.new("Mesh")
+ mesh.vertexCount=src.vertexCount;mesh.pose=poses
+ mesh.y=.375/r.transform.localToWorldMatrix.m11;mesh.z=-.25/r.transform.localToWorldMatrix.m22
+ return mesh
+end
+dofile("loader/builtin/render.lua")
+events={{8,image},{8,green,"@primary",image}}
+on_update(.2);preRender(nil,nil,camera);preRender(nil,nil,camera)
+assert(camera.buffer and detail and copies==1 and imported.subMeshCount==1,logs[#logs])
+on_shutdown();assert(cbCount==0 and created==destroyed)
+print("PASS detached Whiplash, private Master mask, static attachment reuse")
+
+-- Weapon + firing arm + fist + extended Whiplash, above the old total cap.
+local group,bakes={},0
+for i,n in ipairs({1384,197,1906,2896,2507,150}) do
+ local part=object{enabled=true,gameObject=go,transform=r.transform,
+   sharedMesh=object{vertexCount=n,subMeshCount=1},sharedMaterials={i>=5 and green or mat}}
+ function part:BakeMesh(mesh,useScale)
+  assert(useScale);bakes=bakes+1;mesh.vertexCount=n;mesh.pose=poses
+  mesh.y=.375/self.transform.localToWorldMatrix.m11;mesh.z=-.25/self.transform.localToWorldMatrix.m22
+ end
+ group[i]=part
+end
+function hookRoot:GetComponentsInChildren()return group end
+dofile("loader/builtin/render.lua")
+events={{8,image},{8,green,"@primary",image},{8,mat,"@primary",image}}
+on_update(.2);preRender(nil,nil,camera)
+assert(bakes==#group and detail and #detail.passes==3,logs[#logs])
+on_shutdown();assert(cbCount==0 and created==destroyed)
+print("PASS combined 9040-vertex loadout, three detail passes")

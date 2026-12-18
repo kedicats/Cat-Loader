@@ -12,7 +12,7 @@ local scratchBlock
 local pending,ring,cursor={},{},0
 local ctx,post,scene,outlineId,roots
 local watched={}
-local controllers={"NewMovement","GunControl","FistControl"}
+local controllers={"NewMovement","GunControl","FistControl","HookArm"}
 local untilCheck,untilDiscovery,elapsed=0,0,0
 local lastError,announced
 local function alive(o)
@@ -65,10 +65,14 @@ local function visible(r,go)
 end
 local function pose(s,v)
     local r=v.r
-    if not alive(r) or not visible(r,v.go) or r.sharedMesh~=v.mesh then return false end
+    if not alive(r) or not visible(r,v.go) or (v.filter or r).sharedMesh~=v.mesh then return false end
     local mesh=s.mesh
     if not mesh then
-        mesh=il2cpp.new(C.Mesh)
+        if v.skinned then mesh=il2cpp.new(C.Mesh)
+        else
+            mesh=C.Object.Instantiate(v.mesh)
+            assert(alive(mesh) and mesh~=v.mesh,"cannot copy static mesh")
+        end
         s.mesh=mesh
     end
     -- The imported mesh need not be CPU-readable. Unity writes the posed
@@ -76,7 +80,7 @@ local function pose(s,v)
     -- In 8D, useScale=true selects the full world-to-local inverse.
     -- The default removes only translation and rotation, so DrawMesh
     -- would apply the rig's scale a second time.
-    r:BakeMesh(mesh,true)
+    if v.skinned then r:BakeMesh(mesh,true) end
     s.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
     if not s.indices then
         assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
@@ -98,8 +102,11 @@ local function pose(s,v)
         s.first=v.mesh.subMeshCount
         s.material=maskMaterial(ctx,v.sh,v.cull)
     end
+    -- A rigid attachment only needs a new world matrix after its first draw.
+    if not v.skinned and s.uploaded then return true end
     mesh.subMeshCount=s.first+#s.indices
     for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,s.first+i-1,false) end
+    s.uploaded=true
     return true
 end
 -- Keep the silhouette and primary boundaries at full native opacity.
@@ -186,12 +193,14 @@ end
 local function prepareDetail(a,draws)
     if not _hud_surface_masks or a.detailFailed then return end
     a.surfaces={}
-    local budget=8192
+    -- A gun, the firing arm, a fist and a deployed hook can coexist.
+    -- Preserve the native per-mesh cap independently of the combined cap.
+    local budget=16384
     for _,v in ipairs(draws) do
-        if v.skinned then
+        if v.skinned or (v.filter and v.mesh.isReadable) then
             local size=v.mesh.vertexCount
             local key=v.rid.."/"..v.slot
-            if size and size>=3 and size<=budget and not a.surfaces[key] then
+            if size and size>=3 and size<=8192 and size<=budget and not a.surfaces[key] then
                 budget=budget-size
                 v.surface={}
                 a.surfaces[key]=v.surface
@@ -386,6 +395,12 @@ local function record(a,draws,signature)
         announced=true
     end
 end
+-- 8D uses Mobile/VertexLit for both Whiplash renderers. Only the
+-- private mask needs Master. Never assign it to the original material.
+local master
+local function eligible(sh)
+    return alive(sh) and (sh.name=="ULTRAKILL/Master" or sh.name=="Mobile/VertexLit")
+end
 local function consume(events)
     if not events then return false end
     local dirty=false
@@ -418,7 +433,7 @@ local function consume(events)
             ring[cursor]=k; pending[k]=cursor
         elseif key=="@primary" and alive(obj) and alive(v) and pending[id(v)] then
             local sh=obj.shader
-            if alive(sh) and sh.name=="ULTRAKILL/Master" and obj.mainTexture==v then
+            if eligible(sh) and obj.mainTexture==v then
                 local tid=id(v)
                 local old=textures[tid]
                 if not old or old.owner~=owner or old.obj~=v then dirty=true end
@@ -484,17 +499,23 @@ local function gather(r,draws,parts,seen)
     watched[rid]=nil
     local materials=r.sharedMaterials
     if type(materials)~="table" then return end
-    local mesh,skinned
+    local mesh,skinned,filter
     for i,m in pairs(materials) do
         if alive(m) then
             local sh=m.shader
-            if alive(sh) and sh.name=="ULTRAKILL/Master" and sh.isSupported and selected(m,r,rid,i-1) then
+            if eligible(sh) and sh.isSupported and selected(m,r,rid,i-1) then
+                local mobile=sh.name=="Mobile/VertexLit"
+                if mobile then
+                    if not alive(master) then master=C.Shader.Find("ULTRAKILL/Master") end
+                    if not alive(master) or not master.isSupported then return end
+                    sh=master
+                else master=sh end
                 if not mesh then
                     mesh=r.sharedMesh
                     skinned=alive(mesh)
                     if not skinned then
-                        local mf=go:GetComponent(C.MeshFilter)
-                        mesh=mf and mf.sharedMesh
+                        filter=go:GetComponent(C.MeshFilter)
+                        mesh=filter and filter.sharedMesh
                     end
                 end
                 if alive(mesh) and mesh.subMeshCount>0 then
@@ -503,8 +524,8 @@ local function gather(r,draws,parts,seen)
                     local shown=visible(r,go)
                     watched[rid]={r=r,go=go,shown=shown}
                     if not shown then return end
-                    local cull=m:GetFloat("_CullMode")
-                    draws[#draws+1]={r=r,go=go,rid=rid,sh=sh,slot=slot,order=i,cull=cull,mesh=mesh,skinned=skinned}
+                    local cull=mobile and 2 or m:GetFloat("_CullMode")
+                    draws[#draws+1]={r=r,go=go,rid=rid,sh=sh,slot=slot,order=i,cull=cull,mesh=mesh,skinned=skinned,filter=filter}
                     parts[#parts+1]=table.concat({rid,id(mesh),i,slot,id(sh),cull},"/")
                 end
             end
