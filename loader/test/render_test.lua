@@ -252,9 +252,15 @@ function camera:RemoveCommandBuffer(event,cb)
  if cb==detail then detail=nil else oldRemove(self,event,cb) end
 end
 local imported=object{vertexCount=6,name="Arm",isReadable=false,subMeshCount=1}
-r.sharedMesh=imported;r.m_CachedPtr=777;r.localToWorldMatrix={}
-function r:BakeMesh(mesh)
- assert(mesh~=imported)
+r.sharedMesh=imported;r.m_CachedPtr=777;r.localToWorldMatrix={m03=-15.845}
+local preRender,hookCalls,renderFrame=nil,0,0
+function il2cpp.hook(k,name,n,pre,post)
+ assert(k=="Camera" and name=="FireOnPreRender" and n==1 and not pre)
+ hookCalls=hookCalls+1;preRender=post;return 0
+end
+r.transform=object{}
+function r:BakeMesh(mesh,scale)
+ assert(mesh~=imported and scale==false and renderFrame==poses+1)
  poses=poses+1;mesh.pose=poses;mesh.vertexCount=6
 end
 function il2cpp.new(c,...)
@@ -268,7 +274,8 @@ function il2cpp.new(c,...)
  local x=oldNew(c,...)
  if c=="Rendering.CommandBuffer" then
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
-   assert(matrix==r.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and slot==0 and pass==0)
+   assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and slot==0 and pass==0)
+   assert(matrix.m03==renderFrame and matrix.m11==18.785)
    inner=inner+1
   end
  end
@@ -277,12 +284,50 @@ end
 function _hud_surface_masks(v,i)assert(#i==6);topology=topology+1;return {{0,1,2}}end
 events={{8,image},{8,mat,"@primary",image}};scene.CurrentScene="Detail";p.distance=1
 go.activeInHierarchy=true;otherGo.activeInHierarchy=false
-for i=1,10 do r.localToWorldMatrix={frame=i};on_update(i==1 and .3 or .05) end
+for i=1,10 do
+ r.transform.localToWorldMatrix={m03=-1}
+ on_update(i==1 and .3 or .05)
+ assert(preRender and hookCalls==1 and inner==i-1,logs[#logs])
+ preRender(nil,nil,object{})
+ assert(poses==i-1,"unrelated camera triggered a bake")
+ -- The rig and its non-uniformly scaled HUD parent move after Update.
+ renderFrame=i
+ r.transform.localToWorldMatrix={m03=i,m11=18.785,m22=21.45}
+ preRender(nil,nil,camera)
+end
 assert(camera.buffer and detail and topology==1 and poses==10 and inner==10,logs[#logs])
 assert(detail.passes[1]==3 and imported.subMeshCount==1)
+go.activeInHierarchy=false;preRender(nil,nil,camera)
+assert(inner==10 and not detail.blit,"late hide left stale contours")
+go.activeInHierarchy=true;renderFrame=11;r.transform.localToWorldMatrix.m03=11;preRender(nil,nil,camera)
+assert(poses==11 and inner==11 and topology==1)
 go.activeInHierarchy=false;on_update(.01);assert(not camera.buffer and not detail)
 function r:BakeMesh()error("bake unavailable")end
-go.activeInHierarchy=true;on_update(.12)
+go.activeInHierarchy=true;on_update(.12);preRender(nil,nil,camera)
 assert(camera.buffer and not detail,"skinning failure must preserve native silhouette")
 on_shutdown();assert(cbCount==0 and created==destroyed)
-print("PASS animated internal surfaces, cached topology, native mask fallback and cleanup")
+preRender(nil,nil,camera);assert(inner==11 and cbCount==0 and hookCalls==1)
+print("PASS HUD pre-render timing, transform space, cached topology, late hide, native mask fallback and cleanup")
+
+-- Some builds cannot install the static camera hook. Check both fallback
+-- paths with a fresh loader environment and a live weapon.
+for _,fallback in ipairs({true,false}) do
+ local callback
+ function il2cpp.hook(k,name,n,pre,post)
+  if k=="Camera" then error("camera hook unavailable") end
+  assert(k=="PostProcessV2_Handler" and name=="OnPreRenderCallback" and n==1 and not pre)
+  if fallback then callback=post;return 1 end
+  error("handler unavailable")
+ end
+ function r:BakeMesh(mesh,useScale)
+  assert(useScale==false)
+  poses=poses+1;mesh.pose=poses;mesh.vertexCount=6
+ end
+ dofile("loader/builtin/render.lua")
+ events={{8,image},{8,mat,"@primary",image}}
+ on_update(.2)
+ if callback then callback(p,nil,camera) end
+ assert(camera.buffer and (detail~=nil)==fallback,logs[#logs])
+ on_shutdown();assert(cbCount==0 and created==destroyed)
+end
+print("PASS camera hook fallback and native silhouette without hooks")

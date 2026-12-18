@@ -60,9 +60,12 @@ local function clearDetail(a)
     for _,v in pairs(a.surfaces or {}) do destroy(v.mesh) end
     a.surfaces=nil;a.detailCB=nil;a.detailAttached=nil;a.detailDraws=nil
 end
+local function visible(r,go)
+    return go.activeInHierarchy and r.enabled and go.layer==13 and r.forceRenderingOff~=true
+end
 local function pose(s,v)
     local r=v.r
-    if not alive(r) or r.sharedMesh~=v.mesh then return false end
+    if not alive(r) or not visible(r,v.go) or r.sharedMesh~=v.mesh then return false end
     local mesh=s.mesh
     if not mesh then
         mesh=il2cpp.new(C.Mesh)
@@ -70,17 +73,20 @@ local function pose(s,v)
     end
     -- The imported mesh need not be CPU-readable. Unity writes the posed
     -- geometry to a private, readable Mesh. Never change r.sharedMesh.
-    r:BakeMesh(mesh)
+    -- BakeMesh(false) outputs positions local to the component Transform.
+    -- Renderer.localToWorldMatrix can use the skin's root bone instead.
+    -- Apply the full parent chain (including scale) exactly once.
+    r:BakeMesh(mesh,false)
+    s.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
     if not s.indices then
         assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
         s.indices=_hud_surface_masks(mesh.vertices,mesh:GetTriangles(v.slot))
-        if not s.indices then return false end
+        if not s.indices then return nil end
         s.material=maskMaterial(ctx,v.sh,v.cull)
         log("HUD surfaces: "..v.mesh.name.." slot="..v.slot.." passes="..#s.indices)
     end
     mesh.subMeshCount=#s.indices
     for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,i-1,false) end
-    s.matrix=r.localToWorldMatrix
     return true
 end
 local function drawDetails(a)
@@ -91,10 +97,12 @@ local function drawDetails(a)
     if cb then cb:Clear() end
     for _,v in ipairs(list) do
         local s=v.surface
+        if s then s.ready=false end
         if s and not s.failed then
             local ok,ready=pcall(pose,s,v)
-            if ok and ready then maxPass=math.max(maxPass,#s.indices)
-            else
+            if ok and ready then
+                s.ready=true;maxPass=math.max(maxPass,#s.indices)
+            elseif not ok or ready==nil then
                 if not ok then log("HUD surfaces skipped: "..tostring(ready)) end
                 destroy(s.mesh);s.mesh=nil;s.indices=nil;s.failed=true
             end
@@ -113,7 +121,7 @@ local function drawDetails(a)
         cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
         for _,v in ipairs(list) do
             local s=v.surface
-            if s and s.indices and s.indices[i] then
+            if s and s.ready and s.indices[i] then
                 cb:DrawMesh(s.mesh,s.matrix,s.material,i-1,0)
             end
         end
@@ -125,10 +133,22 @@ local function drawDetails(a)
         a.detailAttached=true
     end
 end
+-- Static Camera.FireOnPreRender post hooks receive (nil, result, camera).
+-- Sample after LateUpdate and animation, just before this camera consumes
+-- its command buffers. Never draw an Update-time pose with a later view.
+local renderHook
+local function beforeRender(_,_,cam)
+    local a=ctx
+    if not a or cam~=a.cam or not a.attached or not a.detailDraws then return end
+    local drawn,why=pcall(drawDetails,a)
+    if not drawn then
+        clearDetail(a);a.detailFailed=true
+        log("HUD surface pass unavailable: "..tostring(why))
+    end
+end
 local function prepareDetail(a,draws)
     if not _hud_surface_masks or a.detailFailed then return end
     a.surfaces={}
-    a.detailDraws=draws
     local budget=8192
     for _,v in ipairs(draws) do
         if v.skinned then
@@ -141,6 +161,19 @@ local function prepareDetail(a,draws)
             end
         end
     end
+    if not next(a.surfaces) then return end
+    if renderHook==nil then
+        local ok,h=pcall(il2cpp.hook,C.Camera,"FireOnPreRender",1,nil,beforeRender)
+        if not ok or not h then
+            -- Same fallback as the loader's shader clock. The handler is an
+            -- instance method but the camera is still the third post argument.
+            ok,h=pcall(il2cpp.hook,il2cpp.class("PostProcessV2_Handler"),
+                       "OnPreRenderCallback",1,nil,beforeRender)
+        end
+        renderHook=ok and h or false
+        if not renderHook then log("HUD surfaces unavailable: "..tostring(h)) end
+    end
+    if renderHook then a.detailDraws=draws end
 end
 local function detach()
     local a=ctx
@@ -394,9 +427,6 @@ local function selected(m,r,rid,index)
 end
 -- DrawRenderer does not honor GameObject visibility changes after recording.
 -- Check only known skinned HUD objects between the more expensive scene scans.
-local function visible(r,go)
-    return go.activeInHierarchy and r.enabled and go.layer==13 and r.forceRenderingOff~=true
-end
 local function changed()
     for _,v in pairs(watched) do
         if not alive(v.r) or visible(v.r,v.go)~=v.shown then return true end
@@ -433,7 +463,7 @@ local function gather(r,draws,parts,seen)
                     watched[rid]={r=r,go=go,shown=shown}
                     if not shown then return end
                     local cull=m:GetFloat("_CullMode")
-                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=slot,order=i,cull=cull,mesh=mesh,skinned=skinned}
+                    draws[#draws+1]={r=r,go=go,rid=rid,sh=sh,slot=slot,order=i,cull=cull,mesh=mesh,skinned=skinned}
                     parts[#parts+1]=table.concat({rid,id(mesh),i,slot,id(sh),cull},"/")
                 end
             end
@@ -543,13 +573,8 @@ function on_update(dt)
         if (elapsed>=untilCheck or dirty or changed()) and (ctx or next(textures) or next(explicit) or next(blocks)) then
             untilCheck=elapsed+.10;sample()
         end
-        if ctx and ctx.detailDraws then
-            local drawn,why=pcall(drawDetails,ctx)
-            if not drawn then
-                clearDetail(ctx);ctx.detailFailed=true
-                log("HUD surface pass unavailable: "..tostring(why))
-            end
-        end
+        -- Never replay the last pose if the camera callback is skipped.
+        if ctx and ctx.detailCB then ctx.detailCB:Clear() end
     end)
     if not ok then
         release();post=nil;roots=nil;untilCheck=elapsed+2
