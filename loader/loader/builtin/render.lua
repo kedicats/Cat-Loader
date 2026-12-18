@@ -80,13 +80,27 @@ local function pose(s,v)
     s.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
     if not s.indices then
         assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
-        s.indices=_hud_surface_masks(mesh.vertices,mesh:GetTriangles(v.slot))
-        if not s.indices then return nil end
+        -- Cache only topology. The camera context owns a bounded ring,
+        -- never a previous weapon's pose, renderer or command buffer.
+        local key=id(v.mesh).."/"..v.slot.."/"..mesh.vertexCount
+        local cache=ctx.topology
+        local hit=cache[key]
+        if hit and hit.source==v.mesh then
+            s.indices=hit.indices
+        else
+            s.indices=_hud_surface_masks(mesh.vertices,mesh:GetTriangles(v.slot))
+            if not s.indices then return nil end
+            local pos=(cache.pos or 0)%24+1
+            if cache[pos] then cache[cache[pos]]=nil end
+            cache.pos=pos;cache[pos]=key
+            cache[key]={source=v.mesh,indices=s.indices}
+        end
+        s.first=v.mesh.subMeshCount
         s.material=maskMaterial(ctx,v.sh,v.cull)
         log("HUD surfaces: "..v.mesh.name.." slot="..v.slot.." passes="..#s.indices)
     end
-    mesh.subMeshCount=#s.indices
-    for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,i-1,false) end
+    mesh.subMeshCount=s.first+#s.indices
+    for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,s.first+i-1,false) end
     return true
 end
 local function drawDetails(a)
@@ -115,14 +129,26 @@ local function drawDetails(a)
         cb.name="Cat Loader / HUD surfaces"
         cb:Clear()
     end
-    -- All visible parts share the same targets and up to three passes.
+    -- The live skin and CPU bake can differ by a depth ULP. Use the
+    -- exact same posed vertices for visibility and surface bits. Keep
+    -- the HUD depth read-only and preserve occlusion between parts.
+    cb:SetRenderTarget(a.colors,a.private[1])
+    cb:ClearRenderTarget(true,true,{r=0,g=0,b=0,a=0})
+    for _,v in ipairs(list) do
+        local s=v.surface
+        if s and s.ready then
+            cb:DrawMesh(s.mesh,s.matrix,v.depthMaterial,v.slot,0)
+        elseif alive(v.r) and visible(v.r,v.go) then
+            cb:DrawRenderer(v.r,v.depthMaterial,v.slot,0)
+        end
+    end
     for i=1,maxPass do
-        cb:SetRenderTarget(a.colors,a.z)
+        if i>1 then cb:SetRenderTarget(a.colors,a.private[1]) end
         cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
         for _,v in ipairs(list) do
             local s=v.surface
             if s and s.ready and s.indices[i] then
-                cb:DrawMesh(s.mesh,s.matrix,s.material,i-1,0)
+                cb:DrawMesh(s.mesh,s.matrix,s.material,s.first+i-1,0)
             end
         end
         cb:Blit(a.targets[2],a.output,a.composite,3)
@@ -173,7 +199,10 @@ local function prepareDetail(a,draws)
         renderHook=ok and h or false
         if not renderHook then log("HUD surfaces unavailable: "..tostring(h)) end
     end
-    if renderHook then a.detailDraws=draws end
+    if renderHook then
+        for _,v in ipairs(draws) do v.depthMaterial=maskMaterial(a,v.sh,v.cull,true) end
+        a.detailDraws=draws
+    end
 end
 local function detach()
     local a=ctx
@@ -204,14 +233,14 @@ local function release()
 end
 local function allocate(a)
     local rti=C["Rendering.RenderTargetIdentifier"]
-    local function target()
-        local t=il2cpp.new(C.RenderTexture,a.width,a.height,0)
+    local function target(depth)
+        local t=il2cpp.new(C.RenderTexture,a.width,a.height,depth or 0)
         a.targets[#a.targets+1]=t
         t.filterMode=0
         assert(t:Create(),"render target allocation failed")
         return t
     end
-    local scratch=target()
+    local scratch=target(_hud_surface_masks and 24 or 0)
     local mask=target()
     a.colors=il2cpp.array(rti,{rti.op_Implicit(scratch),rti.op_Implicit(mask)})
     a.private={rti.op_Implicit(scratch),rti.op_Implicit(mask)}
@@ -224,8 +253,8 @@ local function allocate(a)
     a.cb=il2cpp.new(C["Rendering.CommandBuffer"])
     a.cb.name="Cat Loader / HUD assist"
 end
-maskMaterial=function(a,shader,cull)
-    local key=id(shader).."/"..cull
+maskMaterial=function(a,shader,cull,write)
+    local key=id(shader).."/"..cull..(write and "/depth" or "")
     local m=a.materials[key]
     if m then return m end
     -- Only this private material selects the native mask-producing variant.
@@ -236,11 +265,11 @@ maskMaterial=function(a,shader,cull)
     m:DisableKeyword("_FOG_TRANSPARENT")
     m:EnableKeyword("_FOG_ON")
     m:EnableKeyword("ENEMY")
-    m:SetFloat("_ZWrite",0)
+    m:SetFloat("_ZWrite",write and 1 or 0)
     m:SetFloat("_CullMode",cull)
     m:SetFloat("_Outline",1)
-    assert(m:IsKeywordEnabled("ENEMY") and m:GetFloat("_Outline")==1 and m:GetFloat("_ZWrite")==0,
-           "Master cannot emit a read-only depth mask")
+    assert(m:IsKeywordEnabled("ENEMY") and m:GetFloat("_Outline")==1 and m:GetFloat("_ZWrite")== (write and 1 or 0),
+           "Master cannot emit the requested depth mask")
     return m
 end
 -- Mirror PostProcessV2_Handler.SetupOutlines. Keep uniforms on private
@@ -475,7 +504,7 @@ local function discover(cam)
     local function add(o)
         if alive(o) then
             local root=o.transform.root.gameObject
-            roots[id(root)]=root
+            roots[id(root)]={root=root}
         end
     end
     add(cam)
@@ -486,7 +515,7 @@ local function discover(cam)
     end
     untilDiscovery=elapsed+3
 end
-local function sample()
+local function sample(swapped)
     local owners={}
     prune(textures,owners);prune(explicit,owners);prune(blocks,owners)
     if not next(textures) and not next(explicit) and not next(blocks) then
@@ -528,10 +557,23 @@ local function sample()
         end
     end
     local draws,parts,seen={},{},{}
-    for k,root in pairs(roots) do
+    for k,entry in pairs(roots) do
+        local root=entry.root
         if not alive(root) then roots[k]=nil
         else
-            for _,r in pairs(root:GetComponentsInChildren(C.Renderer,includeInactive)) do
+            local renderers
+            if includeInactive then
+                renderers=root:GetComponentsInChildren(C.Renderer,true)
+            else
+                -- Refresh active candidates immediately on a swap. Keep
+                -- checking materials and mod ownership on the original tick.
+                if swapped or not entry.list or elapsed>=entry.refresh then
+                    entry.list=root:GetComponentsInChildren(C.Renderer,false)
+                    entry.refresh=elapsed+.40
+                end
+                renderers=entry.list
+            end
+            for _,r in pairs(renderers) do
                 local ok,err=pcall(gather,r,draws,parts,seen)
                 if not ok and lastError~=tostring(err) then
                     lastError=tostring(err);log("HUD renderer skipped: "..lastError)
@@ -546,7 +588,7 @@ local function sample()
         return
     end
     if not ctx then
-        ctx={cam=cam,main=main,depth=depth,shader=shader,width=w,height=h,materials={},targets={}}
+        ctx={cam=cam,main=main,depth=depth,shader=shader,width=w,height=h,materials={},targets={},topology={}}
         allocate(ctx)
     end
     ctx.used=elapsed
@@ -570,8 +612,9 @@ function on_update(dt)
     local ok,err=pcall(function()
         local dirty=consume(events)
         if dirty then untilDiscovery=0 end
-        if (elapsed>=untilCheck or dirty or changed()) and (ctx or next(textures) or next(explicit) or next(blocks)) then
-            untilCheck=elapsed+.10;sample()
+        local swapped=not dirty and changed()
+        if (elapsed>=untilCheck or dirty or swapped) and (ctx or next(textures) or next(explicit) or next(blocks)) then
+            untilCheck=elapsed+.10;sample(swapped)
         end
         -- Never replay the last pose if the camera callback is skipped.
         if ctx and ctx.detailCB then ctx.detailCB:Clear() end

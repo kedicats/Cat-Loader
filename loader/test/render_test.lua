@@ -62,11 +62,14 @@ local function commandBuffer()
  local cb={}
  function cb:Clear()self.blit=false;self.passes={};self.bits={};self.groups=0;self.steps={} end
  function cb:SetRenderTarget(colors,depth)
-  assert(depth.ref==p.depthBuffer)
+  if self.name=="Cat Loader / HUD surfaces" and not colors.ref then
+   assert(depth.ref==colors[1].ref and depth.ref.depth==24)
+   self.private=true
+  else assert(depth.ref==p.depthBuffer);self.private=false end
   if colors.ref then assert(colors.ref==p.mainTex)
   else assert(colors[1].ref.owned and colors[2].ref.owned);self.mask=colors[2].ref;self.groups=self.groups+1 end
  end
- function cb:ClearRenderTarget(depth,color,value)assert(not depth and color and value.a==0)end
+ function cb:ClearRenderTarget(depth,color,value)assert((not depth or self.private) and color and value.a==0);if depth then self.occluder=nil end end
  function cb:DrawRenderer(renderer,m,i,j)
   local key=renderer:GetInstanceID()..":"..i
   self.bits[key]=(self.bits[key] or 0) | (1 << (self.groups-1))
@@ -102,7 +105,7 @@ function il2cpp.new(c,a,b,d)
     HasFloat=function(self,k)return k==73 and self.v~=nil end,
     GetFloat=function(self,k)return self.v end} end
  local x
- if c=="RenderTexture" then assert(d==0);x=tex(a,b)
+ if c=="RenderTexture" then assert(d==0 or d==24);x=tex(a,b);x.depth=d
  else
   assert(c=="Material")
   if a==mat then
@@ -274,13 +277,15 @@ function il2cpp.new(c,...)
   created=created+1
   local m=object{owned=true,isReadable=true,vertices={}}
   function m:GetTriangles(i)assert(i==0);return {0,1,2,3,4,5}end
-  function m:SetTriangles(t,i,calc)assert(i==0 and #t==3 and not calc)end
+  function m:SetTriangles(t,i,calc)assert(i==1 and #t==3 and not calc)end
   return m
  end
  local x=oldNew(c,...)
  if c=="Rendering.CommandBuffer" then
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
-   assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and slot==0 and pass==0)
+   assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and pass==0)
+   if slot==0 then assert(self.private and mask._ZWrite==1);self.occluder=mesh.pose;return end
+   assert(slot==1 and self.occluder==mesh.pose and mask._ZWrite==0)
    assert(matrix.m03==renderFrame)
    assert(math.abs(mesh.y*matrix.m11-.375)<1e-6 and math.abs(mesh.z*matrix.m22+.25)<1e-6,
           "double-scaled HUD mask")
@@ -310,11 +315,15 @@ assert(inner==10 and not detail.blit,"late hide left stale contours")
 go.activeInHierarchy=true;renderFrame=11;r.transform.localToWorldMatrix.m03=11;preRender(nil,nil,camera)
 assert(poses==11 and inner==11 and topology==1)
 go.activeInHierarchy=false;on_update(.01);assert(not camera.buffer and not detail)
+go.activeInHierarchy=true;renderFrame=12;r.transform.localToWorldMatrix.m03=12
+on_update(.12);preRender(nil,nil,camera)
+assert(topology==1 and inner==12,"swap rebuilt topology")
+go.activeInHierarchy=false;on_update(.01)
 function r:BakeMesh()error("bake unavailable")end
 go.activeInHierarchy=true;on_update(.12);preRender(nil,nil,camera)
 assert(camera.buffer and not detail,"skinning failure must preserve native silhouette")
 on_shutdown();assert(cbCount==0 and created==destroyed)
-preRender(nil,nil,camera);assert(inner==11 and cbCount==0 and hookCalls==1)
+preRender(nil,nil,camera);assert(inner==12 and cbCount==0 and hookCalls==1)
 print("PASS HUD pre-render timing, single application of nonuniform rig scale, cached topology, late hide, native mask fallback and cleanup")
 
 -- Some builds cannot install the static camera hook. Check both fallback
