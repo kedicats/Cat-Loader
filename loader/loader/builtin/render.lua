@@ -102,6 +102,11 @@ local function pose(s,v)
     for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,s.first+i-1,false) end
     return true
 end
+-- Keep the silhouette and primary boundaries at full native opacity.
+-- Only the high bit carries the softer fold accents.
+local function setFoldTint(m,c)
+    m:SetColor("_OutlineColor",{r=c.r,g=c.g,b=c.b,a=c.a*.6})
+end
 local function drawDetails(a)
     local list=a.detailDraws
     if not list or a.detailFailed then return end
@@ -122,6 +127,13 @@ local function drawDetails(a)
         end
     end
     if maxPass==0 then return end
+    if maxPass==3 and not a.foldComposite then
+        local m=il2cpp.new(C.Material,a.shader)
+        a.foldComposite=m
+        m:SetFloat("_DebugOutlineData",0)
+        m:SetFloat("_OutlinesEnabled",1)
+        setFoldTint(m,a.color or {r=1,g=1,b=1,a=1})
+    end
     if not cb then
         cb=il2cpp.new(C["Rendering.CommandBuffer"])
         a.detailCB=cb
@@ -150,7 +162,7 @@ local function drawDetails(a)
                 cb:DrawMesh(s.mesh,s.matrix,s.material,s.first+i-1,0)
             end
         end
-        cb:Blit(a.targets[2],a.output,a.composite,3)
+        cb:Blit(a.targets[2],a.output,i==3 and a.foldComposite or a.composite,3)
     end
     cb:SetRenderTarget(a.output,a.z)
     if not a.detailAttached then
@@ -224,6 +236,7 @@ local function release()
     ctx=nil
     if a.cb then pcall(function() a.cb:Dispose() end) end
     for _,m in pairs(a.materials) do destroy(m) end
+    destroy(a.foldComposite)
     destroy(a.composite)
     for _,t in ipairs(a.targets) do
         pcall(function()t:Release()end)
@@ -598,6 +611,7 @@ local function sample(swapped)
             local old=ctx.color
             if not old or old.r~=color.r or old.g~=color.g or old.b~=color.b or old.a~=color.a then
                 ctx.composite:SetColor("_OutlineColor",color)
+                if ctx.foldComposite then setFoldTint(ctx.foldComposite,color) end
                 ctx.color=color
             end
         end

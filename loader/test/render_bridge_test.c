@@ -83,6 +83,9 @@ int main(){
  HudPoint fold[]={{0,0,0},{1,0,0},{0,1,0},{1,1,0.05f}};
  int32_t indexed[]={0,1,2,2,1,3};
  assert(!hud_groups(L,fold,4,indexed,6,&surfaces));
+ fold[3].z=.22f;
+ assert(hud_groups(L,fold,4,indexed,6,&surfaces)==3);
+ assert((surfaces[0].code^surfaces[1].code)==4);
  fold[3].z=1;
  assert(hud_groups(L,fold,4,indexed,6,&surfaces)==1);
  assert(surfaces[0].code!=surfaces[1].code);

@@ -77,7 +77,6 @@ static int hud_groups(lua_State *L,const HudPoint *v,int nv,const int32_t *idx,i
         links[used]=(HudLink){b,f[a].first};f[a].first=used++;
         links[used]=(HudLink){a,f[b].first};f[b].first=used++;
     }
-    if(!used)return 0;
     int passes=1;
     for(int i=0;i<nf;i++)if(i==f[i].parent){
         int cost[8]={0};
@@ -92,6 +91,42 @@ static int hud_groups(lua_State *L,const HudPoint *v,int nv,const int32_t *idx,i
         else if(best>=2&&passes<2)passes=2;
     }
     for(int i=0;i<nf;i++)f[i].code=f[hud_root(f,i)].code;
+    /* Retain the two primary bits. Reuse the high bit for secondary
+     * folds, keeping it fixed wherever it already separates hard faces.
+     * Recycle scratch space after the strong regions have been colored. */
+    for(int i=0;i<nf;i++){f[i].parent=i;f[i].first=-1;}
+    for(int i=1;i<ni;i++){
+        if(hud_cmp(edges+i-1,edges+i))continue;
+        int a=edges[i-1].face,b=edges[i].face;
+        if(f[a].code!=f[b].code)continue;
+        HudPoint u=f[a].normal,w=f[b].normal;
+        /* Ignore triangulation diagonals and nearly flat animation noise. */
+        if(u.x*w.x+u.y*w.y+u.z*w.z>.9945219f)
+            f[hud_root(f,b)].parent=hud_root(f,a);
+    }
+    int strong=used;
+    used=0;
+    for(int i=1;i<ni;i++){
+        if(hud_cmp(edges+i-1,edges+i))continue;
+        int a=hud_root(f,edges[i-1].face),b=hud_root(f,edges[i].face);
+        if(a==b)continue;
+        int diff=(f[a].code^f[b].code)&7;
+        if(diff==4){f[a].code|=8;f[b].code|=8;}
+        if(diff)continue;
+        links[used]=(HudLink){b,f[a].first};f[a].first=used++;
+        links[used]=(HudLink){a,f[b].first};f[b].first=used++;
+    }
+    if(!strong&&!used)return 0;
+    /* Two bounded sweeps favor the greatest number of visible folds.
+     * No extra full-screen pass beyond the existing three-bit limit. */
+    if(used)for(int sweep=0;sweep<2;sweep++)for(int i=0;i<nf;i++){
+        if(f[i].first<0||(f[i].code&8))continue;
+        int gain=0;
+        for(int j=f[i].first;j>=0;j=links[j].next)
+            gain+=((f[links[j].other].code^f[i].code)&4)?-1:1;
+        if(gain>0){f[i].code^=4;passes=3;}
+    }
+    for(int i=0;i<nf;i++)f[i].code=f[hud_root(f,i)].code&7;
     *out=f;
     return passes;
 }

@@ -80,6 +80,7 @@ local function commandBuffer()
  end
  function cb:Blit(mask,output,m,pass)
   assert(mask.owned and mask~=output.ref and m.shader==outline)
+  if #self.passes==0 then self.primary=m._OutlineColor end
   self.tint=m._OutlineColor
   table.insert(self.passes,pass)
   if pass==3 or pass==2 then
@@ -278,7 +279,7 @@ function il2cpp.new(c,...)
   created=created+1
   local m=object{owned=true,isReadable=true,vertices={}}
   function m:GetTriangles(i)assert(i==0);return {0,1,2,3,4,5}end
-  function m:SetTriangles(t,i,calc)assert(i==1 and #t==3 and not calc)end
+  function m:SetTriangles(t,i,calc)assert(i>=1 and i<=3 and #t==3 and not calc)end
   return m
  end
  local x=oldNew(c,...)
@@ -286,16 +287,16 @@ function il2cpp.new(c,...)
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
    assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and pass==0)
    if slot==0 then assert(self.private and mask._ZWrite==1);self.occluder=mesh.pose;return end
-   assert(slot==1 and self.occluder==mesh.pose and mask._ZWrite==0)
+   assert(slot<=3 and self.occluder==mesh.pose and mask._ZWrite==0)
    assert(matrix.m03==renderFrame)
    assert(math.abs(mesh.y*matrix.m11-.375)<1e-6 and math.abs(mesh.z*matrix.m22+.25)<1e-6,
           "double-scaled HUD mask")
-   inner=inner+1
+   if slot==1 then inner=inner+1 end
   end
  end
  return x
 end
-function _hud_surface_masks(v,i)assert(#i==6);topology=topology+1;return {{0,1,2}}end
+function _hud_surface_masks(v,i)assert(#i==6);topology=topology+1;return {{0,1,2},{3,4,5},{0,1,2}}end
 events={{8,image},{8,mat,"@primary",image}};scene.CurrentScene="Detail";p.distance=1
 go.activeInHierarchy=true;otherGo.activeInHierarchy=false
 for i=1,10 do
@@ -311,7 +312,7 @@ for i=1,10 do
 end
 assert(camera.buffer and detail and topology==1 and poses==10 and inner==10,logs[#logs])
 assert(detail.passes[1]==3 and imported.subMeshCount==1)
-assert(detail.tint.a==camera.buffer.tint.a and camera.buffer.tint.a==1)
+assert(detail.primary.a==1 and camera.buffer.tint.a==1 and detail.tint.a==.6 and #detail.passes==3)
 p.outlineMat.GetColor=function()return {r=.35,g=.4,b=.95,a=.8}end
 on_update(.12)
 assert(detail.tint.r==1) -- captured by the mock on the previous draw
@@ -319,7 +320,7 @@ go.activeInHierarchy=false;preRender(nil,nil,camera)
 assert(inner==10 and not detail.blit,"late hide left stale contours")
 go.activeInHierarchy=true;renderFrame=11;r.transform.localToWorldMatrix.m03=11;preRender(nil,nil,camera)
 assert(poses==11 and inner==11 and topology==1)
-assert(detail.tint.r==.35 and detail.tint.b==.95 and detail.tint.a==.8)
+assert(detail.tint.r==.35 and detail.tint.b==.95 and detail.primary.a==.8 and detail.tint.a==.8*.6)
 go.activeInHierarchy=false;on_update(.01);assert(not camera.buffer and not detail)
 go.activeInHierarchy=true;renderFrame=12;r.transform.localToWorldMatrix.m03=12
 on_update(.12);preRender(nil,nil,camera)
