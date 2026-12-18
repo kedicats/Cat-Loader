@@ -260,9 +260,15 @@ function il2cpp.hook(k,name,n,pre,post)
 end
 r.transform=object{}
 function r:BakeMesh(mesh,scale)
- assert(mesh~=imported and scale==false and renderFrame==poses+1)
+ assert(mesh~=imported and renderFrame==poses+1)
+ -- 8D BakeMesh(false) strips only translation and rotation. Test a
+ -- world-space point so applying parent scale twice cannot pass.
+ local m=self.transform.localToWorldMatrix
+ mesh.y=scale and .375/m.m11 or .375
+ mesh.z=scale and -.25/m.m22 or -.25
  poses=poses+1;mesh.pose=poses;mesh.vertexCount=6
 end
+local bake=r.BakeMesh
 function il2cpp.new(c,...)
  if c=="Mesh" then
   created=created+1
@@ -275,7 +281,9 @@ function il2cpp.new(c,...)
  if c=="Rendering.CommandBuffer" then
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
    assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and slot==0 and pass==0)
-   assert(matrix.m03==renderFrame and matrix.m11==18.785)
+   assert(matrix.m03==renderFrame)
+   assert(math.abs(mesh.y*matrix.m11-.375)<1e-6 and math.abs(mesh.z*matrix.m22+.25)<1e-6,
+          "double-scaled HUD mask")
    inner=inner+1
   end
  end
@@ -292,7 +300,7 @@ for i=1,10 do
  assert(poses==i-1,"unrelated camera triggered a bake")
  -- The rig and its non-uniformly scaled HUD parent move after Update.
  renderFrame=i
- r.transform.localToWorldMatrix={m03=i,m11=18.785,m22=21.45}
+ r.transform.localToWorldMatrix={m03=i,m11=i%2==0 and 18.785 or 1.5,m22=i%2==0 and 21.45 or 1.7}
  preRender(nil,nil,camera)
 end
 assert(camera.buffer and detail and topology==1 and poses==10 and inner==10,logs[#logs])
@@ -307,7 +315,7 @@ go.activeInHierarchy=true;on_update(.12);preRender(nil,nil,camera)
 assert(camera.buffer and not detail,"skinning failure must preserve native silhouette")
 on_shutdown();assert(cbCount==0 and created==destroyed)
 preRender(nil,nil,camera);assert(inner==11 and cbCount==0 and hookCalls==1)
-print("PASS HUD pre-render timing, transform space, cached topology, late hide, native mask fallback and cleanup")
+print("PASS HUD pre-render timing, single application of nonuniform rig scale, cached topology, late hide, native mask fallback and cleanup")
 
 -- Some builds cannot install the static camera hook. Check both fallback
 -- paths with a fresh loader environment and a live weapon.
@@ -319,10 +327,9 @@ for _,fallback in ipairs({true,false}) do
   if fallback then callback=post;return 1 end
   error("handler unavailable")
  end
- function r:BakeMesh(mesh,useScale)
-  assert(useScale==false)
-  poses=poses+1;mesh.pose=poses;mesh.vertexCount=6
- end
+ r.BakeMesh=bake
+ renderFrame=poses+1
+ r.transform.localToWorldMatrix.m03=renderFrame
  dofile("loader/builtin/render.lua")
  events={{8,image},{8,mat,"@primary",image}}
  on_update(.2)

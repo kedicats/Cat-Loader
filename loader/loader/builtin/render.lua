@@ -73,10 +73,10 @@ local function pose(s,v)
     end
     -- The imported mesh need not be CPU-readable. Unity writes the posed
     -- geometry to a private, readable Mesh. Never change r.sharedMesh.
-    -- BakeMesh(false) outputs positions local to the component Transform.
-    -- Renderer.localToWorldMatrix can use the skin's root bone instead.
-    -- Apply the full parent chain (including scale) exactly once.
-    r:BakeMesh(mesh,false)
+    -- In 8D, useScale=true selects the full world-to-local inverse.
+    -- The default removes only translation and rotation, so DrawMesh
+    -- would apply the rig's scale a second time.
+    r:BakeMesh(mesh,true)
     s.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
     if not s.indices then
         assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
