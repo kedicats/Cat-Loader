@@ -80,6 +80,7 @@ local function commandBuffer()
  end
  function cb:Blit(mask,output,m,pass)
   assert(mask.owned and mask~=output.ref and m.shader==outline)
+  self.tint=m._OutlineColor
   table.insert(self.passes,pass)
   if pass==3 or pass==2 then
    assert(output.ref==p.mainTex and m._OutlinesEnabled==1)
@@ -310,10 +311,15 @@ for i=1,10 do
 end
 assert(camera.buffer and detail and topology==1 and poses==10 and inner==10,logs[#logs])
 assert(detail.passes[1]==3 and imported.subMeshCount==1)
+assert(detail.tint.a>0 and detail.tint.a<camera.buffer.tint.a and camera.buffer.tint.a==1)
+p.outlineMat.GetColor=function()return {r=.35,g=.4,b=.95,a=.8}end
+on_update(.12)
+assert(detail.tint.r==1) -- captured by the mock on the previous draw
 go.activeInHierarchy=false;preRender(nil,nil,camera)
 assert(inner==10 and not detail.blit,"late hide left stale contours")
 go.activeInHierarchy=true;renderFrame=11;r.transform.localToWorldMatrix.m03=11;preRender(nil,nil,camera)
 assert(poses==11 and inner==11 and topology==1)
+assert(detail.tint.r==.35 and detail.tint.b==.95 and detail.tint.a<.8)
 go.activeInHierarchy=false;on_update(.01);assert(not camera.buffer and not detail)
 go.activeInHierarchy=true;renderFrame=12;r.transform.localToWorldMatrix.m03=12
 on_update(.12);preRender(nil,nil,camera)

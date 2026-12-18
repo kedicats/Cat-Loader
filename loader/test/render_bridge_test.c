@@ -80,6 +80,13 @@ int main(){
  int32_t ids[]={0,1,2,3,4,5,6,7,8};
  HudFace *surfaces=NULL;
  int top=lua_gettop(L);
+ HudPoint fold[]={{0,0,0},{1,0,0},{0,1,0},{1,1,0.05f}};
+ int32_t indexed[]={0,1,2,2,1,3};
+ assert(!hud_groups(L,fold,4,indexed,6,&surfaces));
+ fold[3].z=1;
+ assert(hud_groups(L,fold,4,indexed,6,&surfaces)==1);
+ assert(surfaces[0].code!=surfaces[1].code);
+ lua_settop(L,top);
  assert(hud_groups(L,xyz,9,ids,9,&surfaces)==1);
  assert(surfaces[0].code==surfaces[1].code && surfaces[0].code!=surfaces[2].code);
  assert(hud_groups(L,xyz,9,ids,6,&surfaces)==0);
