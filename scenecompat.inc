@@ -20,10 +20,12 @@ static int mg_native_id(uintptr_t base,const ElfW(Phdr)*p,size_t count,char id[1
             size_t names=((size_t)h.n_namesz+3)&~(size_t)3,desc=((size_t)h.n_descsz+3)&~(size_t)3;
             if(names>length-at||desc>length-at-names)break;
             if(h.n_type==NT_GNU_BUILD_ID&&h.n_namesz==4&&!memcmp(n+at,"GNU\0",4)&&h.n_descsz>0&&h.n_descsz<=64){
-                for(size_t j=0;j<h.n_descsz;j++)snprintf(id+2*j,3,"%02x",n[at+names+j]);return 1;
+                for(size_t j=0;j<h.n_descsz;j++)snprintf(id+2*j,3,"%02x",n[at+names+j]);
+                return 1;
             }at+=names+desc;
         }
-    }return 0;
+    }
+    return 0;
 }
 static int mg_native_profile(uintptr_t base,const ElfW(Phdr)*p,size_t count,MgNativeScene*out){
 #ifdef __arm__
@@ -59,7 +61,8 @@ static int mg_native_profile(uintptr_t base,const ElfW(Phdr)*p,size_t count,MgNa
     for(size_t i=0;i<count;i++)if(p[i].p_type==PT_LOAD&&vtable>=p[i].p_vaddr&&vtable-p[i].p_vaddr<p[i].p_memsz){
         if(p[i].p_vaddr>UINTPTR_MAX-base||p[i].p_memsz>UINTPTR_MAX-base-p[i].p_vaddr){memset(out,0,sizeof*out);return 0;}
         out->vtable_low=base+p[i].p_vaddr;out->vtable_high=out->vtable_low+p[i].p_memsz;
-    }return 1;
+    }
+    return 1;
 }
 static int mg_native_module(struct dl_phdr_info*info,size_t size,void*opaque){
     (void)size;(void)opaque;const char*n=info->dlpi_name;size_t len=n?strlen(n):0;

@@ -99,7 +99,7 @@ static void mm_migrate_folder(int folder) {
         const char *name = entry->d_name;
         if (!mm_name(name, strlen(name))) continue;
         char source[MM_PATH + 64];
-        snprintf(source, sizeof source, "%s/%s", old, name);
+        snprintf(source, sizeof source, "%s/%.63s", old, name);
         mm_path(target, folder, name);
         if (!mm_destination_free(target) || rename(source, target))
             Lx_(ML_WARNING, "loader.mods", "startup", "Could not migrate %s from %s", name, mm_folders[folder] + 1);
@@ -306,7 +306,7 @@ static int mm_change(lua_State *L) {
     if (to == MM_REMOVED && !mm_destination_free(target)) {
         for (int n = 2; n <= 512; n++) {
             char version[64];
-            snprintf(version, sizeof version, "%.54s (%d)", name, n);
+            snprintf(version, sizeof version, "%.54s (%u)", name, (unsigned)n);
             mm_path(target, MM_REMOVED, version);
             if (mm_destination_free(target)) break;
         }
@@ -377,7 +377,7 @@ static int mm_configs(lua_State *L) {
     struct dirent *entry;
     while (count < 128 && (entry = readdir(dir))) {
         if (!mm_config_name(entry->d_name, strlen(entry->d_name))) continue;
-        snprintf(config, sizeof config, "%s/%s", path, entry->d_name);
+        snprintf(config, sizeof config, "%s/%.160s", path, entry->d_name);
         FILE *file = mm_open(config, MM_CONFIG_LIMIT, NULL);
         if (file) {
             fclose(file);
@@ -397,9 +397,9 @@ static int mm_config(lua_State *L) {
     const char *file_name = luaL_checklstring(L, 3, &file_length);
     if (!mm_name(name, length) || folder < MM_ENABLED || folder > MM_DISABLED ||
         !mm_config_name(file_name, file_length)) return mm_lua_error(L, "Invalid config file.");
-    char dir[MM_PATH], path[MM_PATH];
+    char dir[MM_PATH], path[MM_PATH+192];
     mm_path(dir, (int)folder, name);
-    snprintf(path, sizeof path, "%s/%.*s", dir, (int)file_length, file_name);
+    snprintf(path, sizeof path, "%s/%.160s", dir, file_name);
     FILE *file = mm_directory(dir) ? mm_open(path, MM_CONFIG_LIMIT, &size) : NULL;
     if (!file) return mm_lua_error(L, "Could not read config file.");
     char *bytes = lua_newuserdatauv(L, size + 1, 0);
@@ -482,7 +482,7 @@ static void mm_clean_stage(const char *path) {
 
 static const char *mm_import_file(const char *input, const char *archive, int destination,
                                   char result[64], char error[192]) {
-    char path[MM_PATH], target[MM_PATH], stage[MM_PATH];
+    char path[MM_PATH+362], target[MM_PATH], stage[MM_PATH];
     size_t size;
     FILE *file = mm_open(input, MM_ZIP_LIMIT, &size);
     if (!file) return mm_error(error, "Could not read ZIP (256 MB maximum).");
@@ -677,10 +677,10 @@ static int mm_apply_install(lua_State *L) {
         mm_path(target, MM_ENABLED, entry->d_name);
         mm_path(disabled, MM_DISABLED, entry->d_name);
         if (mm_destination_free(target) && mm_destination_free(disabled) && rename(source, target) == 0) {
-            snprintf(name, sizeof name, "%s", entry->d_name);
+            snprintf(name, sizeof name, "%.63s", entry->d_name);
             break;
         }
-        if (!blocked[0]) snprintf(blocked, sizeof blocked, "%s", entry->d_name);
+        if (!blocked[0]) snprintf(blocked, sizeof blocked, "%.63s", entry->d_name);
     }
     closedir(dir);
     if (!name[0]) {

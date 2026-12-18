@@ -97,8 +97,17 @@ local function button(parent,name,rect,size)
   local control=assert(go:AddComponent(class('UnityEngine.UI.Button')))
   control.targetGraphic=image
   control.transition=0
+  local inset
+  if not ui.pages then
+    -- Legacy rail exposes the selected solid sprite, not an outline.
+    image.type=0
+    local inner
+    inner,inset=make(name..'_Inset',go,'UnityEngine.UI.Image')
+    set_rect(inner.transform,0,0,1,1,2)
+    inset.raycastTarget=false
+  end
   local label=text(go,name..'_Text',{0,0,1,1,5},size,514)
-  local handle={go=go,label=label,image=image,control=control}
+  local handle={go=go,label=label,image=image,control=control,inset=inset}
   ui.targets[assert(pointer(control))]=handle
   return handle
 end
@@ -107,7 +116,10 @@ local function paint(handle,active)
   local skin=ui.skin
   local solid=active and skin.pressed_sprite and skin.pressed_sprite~=skin.outline_sprite
   local sprite=solid and skin.pressed_sprite or skin.outline_sprite
-  if sprite then handle.image.sprite=sprite end
+  if handle.inset then
+    solid=active==true
+    handle.inset.color=solid and white or black
+  elseif sprite then handle.image.sprite=sprite end
   handle.image.fillCenter=skin.fill_center or solid==true
   handle.label.color=solid and black or white
   if handle.state then handle.state.color=solid and black or muted end
@@ -778,7 +790,7 @@ local function build(menu,rail,source,back)
     render()
   end
   set_button(tab,'MODS',function()open_page(false)end)
-  set_button(settings,'MODLOADER SETTINGS',function()open_page(true)end)
+  set_button(settings,'LOADER SETTINGS',function()open_page(true)end)
 
   local panel=make('Page',menu,'UnityEngine.RectTransform')
   ui.panel=panel
@@ -789,7 +801,7 @@ local function build(menu,rail,source,back)
   local prefs=make('SettingsPage',panel,'UnityEngine.RectTransform')
   ui.settings_page=prefs
   set_rect(prefs.transform,0,0,1,1)
-  text(prefs,'SettingsTitle',{0,.918,1,.98},body_font+6,514).text='-- MODLOADER SETTINGS --'
+  text(prefs,'SettingsTitle',{0,.918,1,.98},body_font+6,514).text='-- LOADER SETTINGS --'
   ui.console=button(prefs,'LogPanel',{.1,.74,.9,.82},body_font+2)
   ui.hint=text(prefs,'PanelInfo',{0,.65,1,.72},body_font,514)
   ui.hint.color=muted

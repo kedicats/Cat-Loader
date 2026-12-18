@@ -8,7 +8,8 @@ static void render_event(lua_State *L,int target,int property,int value) {
         lua_rawsetp(L,LUA_REGISTRYINDEX,&render_queue_key);
     }
     size_t n=lua_rawlen(L,-1);
-    if(n<256) {
+    /* Allow batch skin imports; cap temporary managed references per tick. */
+    if(n<4096) {
         lua_createtable(L,4,0);
         lua_pushinteger(L,g_scope.id);lua_rawseti(L,-2,1);
         lua_pushvalue(L,target);lua_rawseti(L,-2,2);

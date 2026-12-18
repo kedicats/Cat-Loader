@@ -24,6 +24,7 @@ local r=object{enabled=true,gameObject=go,sharedMesh=object{subMeshCount=1},shar
 local otherGo={layer=13,activeInHierarchy=false}
 local other=object{enabled=true,gameObject=otherGo,sharedMesh=r.sharedMesh,sharedMaterials={mat}}
 local scans=0
+local detached
 function root:GetComponentsInChildren(k,inactive)
  assert(k=="Renderer");scans=scans+1
  local candidates={}
@@ -32,6 +33,8 @@ function root:GetComponentsInChildren(k,inactive)
  end
  return candidates
 end
+local hand=object{enabled=true,gameObject={layer=13,activeInHierarchy=true},sharedMesh=r.sharedMesh,sharedMaterials={mat}}
+local handRoot=object{GetComponentsInChildren=function()return {hand}end}
 local simulateMissingDistance=false
 local camera=object{enabled=true,gameObject={activeInHierarchy=true},transform=transform,cullingMask=8192}
 function camera:AddCommandBuffer(event,cb)
@@ -52,7 +55,7 @@ local C={SceneHelper=scene,["UnityEngine.Shader"]={PropertyToID=function()return
   assert(x.owned and x.m_CachedPtr~=0);x.m_CachedPtr=0;destroyed=destroyed+1 end}}
 il2cpp={class=function(n)return C[n] or (n:gsub("^UnityEngine%.",""))end,
  find_objects=function(n)assert(n=="PostProcessV2_Handler");return {p}end,
- find_object=function(n)assert(n=="NewMovement");return nil end,
+ find_object=function(n)if n=="FistControl" then return detached end end,
  array=function(k,v)assert(k==identifier and #v==2);return v end}
 local function commandBuffer()
  cbCount=cbCount+1
@@ -204,6 +207,10 @@ assert(camera.buffer.groups==1 and camera.buffer.last==other)
 r.override=1;events={{8,r,"@block",-1}};on_update(.011)
 assert(camera.buffer.groups==2)
 r.override=nil;events={{8,r,"@block",-1}};on_update(.011)
+detached=object{transform={root={gameObject=handRoot}}}
+scene.CurrentScene="Detached";on_update(.12)
+assert(camera.buffer.groups==2 and camera.buffer.bits[hand:GetInstanceID()..":0"])
+detached=nil;scene.CurrentScene="Return";on_update(.12)
 p.distance=4;on_update(.12)
 assert(table.concat(camera.buffer.passes)=="011111233")
 assert(table.concat(camera.buffer.steps,",")=="8,4,2,1,0.5")

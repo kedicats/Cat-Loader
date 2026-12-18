@@ -36,6 +36,10 @@ public final class ModsPicker extends Fragment {
                     // Android providers sometimes report ZIPs as octet-stream.
                     intent.setType("*/*");
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        intent.putExtra("android.provider.extra.INITIAL_URI", Uri.parse(
+                            "content://com.android.externalstorage.documents/document/primary%3ADownload"));
+                    }
                     picker.startActivityForResult(intent, REQUEST);
                 } catch (RuntimeException failure) {
                     finish(new String[] {"error", "Could not open the Android file picker."});

@@ -167,7 +167,7 @@ local function build(parent)
       local label_go,label=text(spec[1]..'Label',button,514);label.text=spec[2]
       ui.buttons[spec[1]]={go=button,label=label,label_go=label_go}
     end
-    ui.title.text=(il2cpp.loader_version or 'Ultrakill Cat Loader 1.7 Beta')..' | LOG';last_generation=-1;layout_dirty=true
+    ui.title.text=(il2cpp.loader_version or 'Ultrakill Cat Loader 1.8')..' | LOG';last_generation=-1;layout_dirty=true
   end)
   if not ok then destroy();return false,tostring(why)end
   return true

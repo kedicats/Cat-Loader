@@ -6,6 +6,12 @@
 
 static jclass mm_picker_class;
 static JavaVM *mm_picker_vm;
+/* System.loadLibrary supplies the VM even on builds stripping AndroidJNI.GetJavaVM. */
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    __atomic_store_n(&mm_picker_vm,vm,__ATOMIC_RELEASE);
+    return JNI_VERSION_1_6;
+}
 
 static void *mm_unity_jni(const char *method, const char *argument) {
     void *kind = find_class("UnityEngine.AndroidJNI");
@@ -19,13 +25,19 @@ static void *mm_unity_jni(const char *method, const char *argument) {
 }
 
 static JNIEnv *mm_picker_env(void) {
-    if (!mm_picker_vm) mm_picker_vm = mm_unity_jni("GetJavaVM", NULL);
-    if (!mm_picker_vm) return NULL;
-    JNIEnv *env = NULL;
-    if ((*mm_picker_vm)->GetEnv(mm_picker_vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
-        if ((*mm_picker_vm)->AttachCurrentThread(mm_picker_vm, (void *)&env, NULL) != JNI_OK)
-            return NULL;
+    JavaVM *vm=__atomic_load_n(&mm_picker_vm,__ATOMIC_ACQUIRE);
+    if(!vm)vm=mm_unity_jni("GetJavaVM",NULL);
+    if(!vm){
+        jint (*get_vms)(JavaVM **,jsize,jsize *)=dlsym(RTLD_DEFAULT,"JNI_GetCreatedJavaVMs");
+        jsize n=0;
+        if(!get_vms || get_vms(&vm,1,&n)!=JNI_OK || !n || !vm)return NULL;
     }
+    __atomic_store_n(&mm_picker_vm,vm,__ATOMIC_RELEASE);
+    JNIEnv *env = NULL;
+    jint status=(*vm)->GetEnv(vm,(void **)&env,JNI_VERSION_1_6);
+    if(status==JNI_EDETACHED) {
+        if((*vm)->AttachCurrentThread(vm,(void *)&env,NULL)!=JNI_OK)return NULL;
+    }else if(status!=JNI_OK)return NULL;
     return env;
 }
 

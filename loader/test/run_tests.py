@@ -76,9 +76,14 @@ def main():
     objects=list(ThreadPoolExecutor(max_workers=4).map(compile_lua,lua_sources))
     lua_binary=build/'lua_host'
     subprocess.run(flags+[str(lua/'lua.c')]+objects+['-lm','-ldl','-o',str(lua_binary)],cwd=ROOT,check=True)
-    objects += [str(ROOT.parent/'ukmap_core.c')] + [str(ROOT.parent/'third_party/miniz'/name)for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
+    common=[ROOT.parent/'ukmap_core.c']+[ROOT.parent/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
+    # Compile shared C dependencies once per suite, including header changes.
+    for src in common:
+        target=build/(src.stem+'.o')
+        subprocess.run(flags+['-c',str(src),'-o',str(target)],cwd=ROOT,check=True)
+        objects.append(str(target))
     compile_output=[]
-    for name,inputs,libs in [
+    targets=[
         ('diagnostics_test',['loader/src/diagnostics.c','test/diagnostics_test.c'],['-lpthread']),
         ('player_clock_test',['test/player_clock_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
         ('player_world_test',['test/player_world_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
@@ -90,14 +95,20 @@ def main():
         ('lookup_cache_test',['test/lookup_cache_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
         ('log_batch_test',['test/log_batch_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
         ('scene_bridge_test',['test/scene_bridge_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
+        ('legacy_render_test',['-DML_GAME_6B','test/render_bridge_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
+        ('stability_test',['test/stability_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
         ('scene_profile_test',['test/scene_profile_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread']),
-        ('mod_manager_test',['test/mod_manager_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread'])]:
+        ('mod_manager_test',['test/mod_manager_test.c','loader/src/diagnostics.c']+objects,['-lm','-ldl','-lpthread'])]
+    def compile_target(target):
+        name,inputs,libs=target
         process=subprocess.run(flags+inputs+['-o',str(validation/name)]+libs,cwd=ROOT,text=True,capture_output=True)
-        compile_output.append(process.stdout+process.stderr)
         if process.returncode:raise RuntimeError(process.stdout+process.stderr)
+        return process.stdout+process.stderr
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        compile_output.extend(pool.map(compile_target,targets))
     (validation/'host_compile_warnings.txt').write_text(''.join(compile_output))
-    env=dict(os.environ);env['ASAN_OPTIONS']='detect_leaks=0'
-    commands=[('player_clock',['validation/player_clock_test']),('player_world',['validation/player_world_test']),('session_log',['validation/log_session_test']),
+    env=dict(os.environ);env['ASAN_OPTIONS']='detect_leaks=1'
+    commands=[('legacy_render',['validation/legacy_render_test']),('stability',['validation/stability_test']),('player_clock',['validation/player_clock_test']),('player_world',['validation/player_world_test']),('session_log',['validation/log_session_test']),
               ('diagnostics',['validation/diagnostics_test']),
               ('bridge',['validation/bridge_compat_test']),
               ('online_bridge',['validation/online_bridge_test']),
@@ -128,13 +139,12 @@ def main():
     version=re.search(r'^#define ML_LOADER_VERSION "([^"]+)"',(ROOT/'loader/src/modloader.c').read_text(),re.M).group(1)
     report={'version':version,'utc':datetime.now(timezone.utc).isoformat(),'passed':True,
             'results':results,'source_sha256':end,'source_unchanged':True,'lua':'5.5.0',
-            'address_sanitizer':True,'undefined_behavior_sanitizer':True,'leak_sanitizer':False,
+            'address_sanitizer':True,'undefined_behavior_sanitizer':True,'leak_sanitizer':True,
             'android_tested':False,'unity_tested':False,
             'test_sha256':{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
                            for p in sorted((ROOT/'test').rglob('*')) if p.is_file() and '__pycache__' not in p.parts},
             'limits':['Host mocks cover managed API contracts and register dispatch, not native ARM64 trampolines.',
                       'No Unity rendering, device touch routing or actual game scene lifecycle executed.',
-                      'LeakSanitizer is disabled under the execution environment ptrace; fixture native objects also have no Unity GC.',
                       'Host fixtures cannot verify Android graphics or frame rates.']}
     (validation/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
     print('All host checks passed; Android/Unity verification remains pending.')

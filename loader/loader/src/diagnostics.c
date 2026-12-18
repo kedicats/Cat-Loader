@@ -61,6 +61,8 @@ static void parse_setting(MLStartup *r,char *line,int legacy) {
         if(!strcmp(value,"1"))r->console=1;
         else if(!strcmp(value,"0"))r->console=0;
         else {r->console=0;r->status|=ML_CFG_BAD_CONSOLE;r->bad_lines++;}
+    }else if(!legacy && !strcmp(key,"profile")){
+        r->profile=!strcmp(value,"1");
     }else if(!legacy && panel_key(key)){
         double n;
         if(!decimal(value,&n) || (!strcmp(key,"panel_minimized") && n!=0 && n!=1) ||

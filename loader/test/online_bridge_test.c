@@ -27,7 +27,7 @@ static int test_lifetime(lua_State *L) {
         assert(!online_replicas[i].object||online_replicas[i].object==ONLINE_TOMBSTONE);
         assert(!online_sources[i].object||online_sources[i].object==ONLINE_TOMBSTONE);
     }
-    lua_settop(L,0);for(int i=0;i<10000;i++)free(objects[i]);free(objects);return 0;
+    lua_settop(L,0);free(objects);return 0;
 }
 static void *optional_float(void *self,void **args,void **exc) {
     (void)self;(void)exc;float value=-1;
@@ -50,7 +50,7 @@ static int test_coroutine_entry(lua_State *L) {
     void *iterator=newobj(&iterator_class,24);memcpy((char *)iterator+16,&g_cam,sizeof g_cam);
     uint8_t result=0;HkRegs regs={0};regs.x[0]=(uintptr_t)iterator;regs.x[1]=(uintptr_t)&result;
     void *original=hk_pre_c((unsigned)luaL_checkinteger(L,1),&regs);
-    lua_pushboolean(L,original==NULL&&result==1);free(iterator);return 1;
+    lua_pushboolean(L,original==NULL&&result==1);return 1;
 }
 static int test_reentry(lua_State *L) {
     HkRegs regs={0};regs.x[0]=(uintptr_t)g_cam;regs.x[1]=2;regs.x[2]=3;
@@ -76,7 +76,8 @@ static int test_retire_owner(lua_State *L){disable_owner_hooks(L,(int)luaL_check
 static int test_target_entry(lua_State *L) {
     HkRegs regs={0};regs.x[0]=(uintptr_t)g_cam;
     if(hk_pre_c((unsigned)luaL_checkinteger(L,1),&regs)!=NULL){lua_pushnil(L);return 1;}
-    for(int i=0;i<3;i++)lua_pushnumber(L,hk_f(regs.rd[i]));return 3;
+    for(int i=0;i<3;i++)lua_pushnumber(L,hk_f(regs.rd[i]));
+    return 3;
 }
 static int test_source_entry(lua_State *L) {
     HkRegs regs={0};regs.x[0]=(uintptr_t)g_cam;
@@ -101,7 +102,7 @@ static int test_managed_explosion(lua_State *L) {
     assert(hk_pre_c(parent_id,&hurt)==NULL); /* remote-controller GetHurt filter */
     hk_post_c(birth_id,&birth);hk_post_c(parent_id,&parent);g_in_tick=previous;
     OnlineSource *record=online_source_record(child,0);if(record){A.gchandle_free(record->handle);memset(record,0,sizeof *record);record->object=ONLINE_TOMBSTONE;}
-    free(child);return l_online_damage_context(L);
+    return l_online_damage_context(L);
 }
 static void *wrong_reference_overload(void *self,void **args,void **exc) {
     (void)self;(void)args;(void)exc;int32_t value=201;return boxv(&C_I32,&value);
@@ -121,7 +122,7 @@ int main(void) {
     MField target_fields[5];memcpy(target_fields,C_Cam.fields,4*sizeof(MField));
     target_fields[4]=(MField){.name="targetTransform",.type=&T_cam,.off=0x30,.parent=&C_Cam};
     C_Cam.fields=target_fields;C_Cam.nf=5;
-    void *previous_cam=g_cam;g_cam=newobj(&C_Cam,0x38);memcpy(g_cam,previous_cam,0x30);free(previous_cam);
+    void *previous_cam=g_cam;g_cam=newobj(&C_Cam,0x38);memcpy(g_cam,previous_cam,0x30);
     memcpy((char *)g_cam+0x30,&g_cam,sizeof g_cam);
     MClass *classes[12] = {&C_Obj,&C_Str,&C_F32,&C_I32,&C_Bool,&C_Mode,&C_Vec3,&C_Cam,&C_CamArr,&C_Byte,&C_ByteArr,&C_Time};
     memcpy(g_all, classes, sizeof classes);

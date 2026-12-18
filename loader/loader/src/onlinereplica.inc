@@ -192,7 +192,8 @@ static int l_online_hook_reentry(lua_State *L) {
 
 static float online_target_number(lua_State *L,const char *key,float fallback) {
     lua_getfield(L,2,key);float value=lua_isnil(L,-1)?fallback:(float)luaL_checknumber(L,-1);lua_pop(L,1);
-    if(!isfinite(value))luaL_error(L,"nonfinite target %s",key);return value;
+    if(!isfinite(value))luaL_error(L,"nonfinite target %s",key);
+    return value;
 }
 static int l_online_player_target(lua_State *L) {
     LObj *tr=luaL_checkudata(L,1,MT_OBJ);luaL_checktype(L,2,LUA_TTABLE);
@@ -200,7 +201,8 @@ static int l_online_player_target(lua_State *L) {
     OnlineTarget *t=&online_targets[slot-1];
     if(t->transform&&t->owner!=g_scope.id)return luaL_error(L,"target owner conflict");
     if(t->transform!=tr->obj) {
-        if(t->handle)A.gchandle_free(t->handle);if(t->head_handle)A.gchandle_free(t->head_handle);
+        if(t->handle)A.gchandle_free(t->handle);
+        if(t->head_handle)A.gchandle_free(t->head_handle);
         memset(t,0,sizeof *t);t->owner=g_scope.id;t->transform=tr->obj;t->handle=A.gchandle_new(tr->obj,0);
         lua_getfield(L,2,"head_transform");LObj *head=luaL_testudata(L,-1,MT_OBJ);
         if(head){t->head=head->obj;t->head_handle=A.gchandle_new(head->obj,0);}lua_pop(L,1);
@@ -290,7 +292,8 @@ static void online_sweep(unsigned budget) {
         unsigned i=cursor++&(ONLINE_REPLICA_SLOTS-1);OnlineSource *s=&online_sources[i];OnlineReplica *r=&online_replicas[i];
         if(r->object&&r->object!=ONLINE_TOMBSTONE&&!online_alive(r->object))online_restore(r);
         if(s->object&&s->object!=ONLINE_TOMBSTONE&&!online_alive(s->object)) {
-            if(s->handle)A.gchandle_free(s->handle);memset(s,0,sizeof *s);s->object=ONLINE_TOMBSTONE;
+            if(s->handle)A.gchandle_free(s->handle);
+            memset(s,0,sizeof *s);s->object=ONLINE_TOMBSTONE;
         }
     }
 }
@@ -322,7 +325,8 @@ static void online_source_enter(Hook *hook,HkRegs *regs) {
     if(hook->online_source_coroutine) {
         void *k=A.object_get_class(object),*field=A.class_get_field_from_name(k,"<>4__this");
         if(!field)field=A.class_get_field_from_name(k,"$this");
-        if(!field)return;memcpy(&object,(char *)object+A.field_get_offset(field),sizeof object);
+        if(!field)return;
+        memcpy(&object,(char *)object+A.field_get_offset(field),sizeof object);
     }
     OnlineSource *s=online_source_record(object,0);if(!s)return;
     online_source_stack[online_source_depth++]=(OnlineSourceFrame){.registers=regs,.source=*s};

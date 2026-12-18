@@ -90,7 +90,7 @@ int main(int argc,char **argv) {
     CHECK(g_credit_component.upd!=LUA_NOREF); /* neither internal UI takes a mod slot */
     CHECK((g_console_mod.upd!=LUA_NOREF)==enabled);
     lua_pushcfunction(g_L,reenter);lua_setglobal(g_L,"reenter");
-    script("assert(il2cpp.version=='0.11.3' and il2cpp.loader_version=='Ultrakill Cat Loader 1.7 Beta');assert(_mods==nil and _console_snapshot==nil and _console_save==nil and _console_layout==nil)");
+    script("assert(il2cpp.version=='0.11.3' and il2cpp.loader_version=='Ultrakill Cat Loader 1.8');assert(_mods==nil and _console_snapshot==nil and _console_save==nil and _console_layout==nil)");
     for(int i=0;i<3;i++)frame();
     CHECK(integer("good_updates")==3 && integer("inherited")==0);
     CHECK(integer("failed_start")==0 && integer("failed_update")==0);

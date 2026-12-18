@@ -88,7 +88,14 @@ static void correctness(void){
     collision_fields[0]=(MField){.name="alpha",.type=&T_i32};collision_fields[1]=(MField){.name=collision_name,.type=&T_i32};
     collision_class=(MClass){.name="Collisions",.fields=collision_fields,.nf=2};
     for(int i=0;i<100;i++){EXPECT(find_field(&collision_class,"alpha")==&collision_fields[0]);EXPECT(find_field(&collision_class,collision_name)==&collision_fields[1]);}
-    EXPECT(sizeof ml_methods+sizeof ml_fields+sizeof ml_classes<=2*1024*1024);
+    unsigned long before_churn=method_walks;
+    for(int i=0;i<500;i++){
+        char field[64];snprintf(field,sizeof field,"get_absent_%d",i);
+        EXPECT(try_getter(L,&klass,field+4,g_cam,0)==-1);
+    }
+    EXPECT(method_walks-before_churn<500);
+    EXPECT(try_getter(L,&klass,"fieldOfView",g_cam,0)==1);lua_pop(L,1);
+    EXPECT(sizeof ml_getters+sizeof ml_methods+sizeof ml_fields+sizeof ml_classes<=2*1024*1024);
     lua_settop(L,0);
 }
 static void *worker_lookup(void *unused){(void)unused;for(int i=0;i<200;i++)EXPECT(find_field(&C_Cam,"hp")==&F_cam[0]);return NULL;}

@@ -29,7 +29,8 @@ static void *g_scene_calls[MSC_COUNT];
 static unsigned char g_scene_call_form[MSC_COUNT];
 static char g_scene_unity_version[64],g_scene_last_backend[32];
 static void *mg_resolve_pair(const char *full,const char *short_name,unsigned char *form){
-    if(form)*form=0;if(!A.resolve_icall)return NULL;
+    if(form)*form=0;
+    if(!A.resolve_icall)return NULL;
     void *p=A.resolve_icall(full);if(p){if(form)*form=1;return p;}
     p=short_name?A.resolve_icall(short_name):NULL;if(p&&form)*form=2;return p;
 }
@@ -115,11 +116,14 @@ static int mg_owned_scene(int32_t handle){for(int i=0;i<16;i++)if(g_owned_scenes
 static int mg_go_alive(void*go){
     if(!go||A.object_get_class(go)!=g_scene_methods.go_class)return 0;
     void*k=find_class("UnityEngine.Object");void*f=k?A.class_get_field_from_name(k,"m_CachedPtr"):NULL;
-    if(!f)return 0;size_t offset=A.field_get_offset(f);
-    if(offset<sizeof(void*)*2||offset>128)return 0;void*p=NULL;memcpy(&p,(char*)go+offset,sizeof p);return p!=NULL;
+    if(!f)return 0;
+    size_t offset=A.field_get_offset(f);
+    if(offset<sizeof(void*)*2||offset>128)return 0;
+    void*p=NULL;memcpy(&p,(char*)go+offset,sizeof p);return p!=NULL;
 }
 static int l_mg_scene_info(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");g_scene_methods.prepared=0;mg_scene_methods();char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    g_scene_methods.prepared=0;mg_scene_methods();char e[400]={0};
     int layout=mg_scene_layout(e,sizeof e);lua_newtable(L);lua_pushinteger(L,1);lua_setfield(L,-2,"api");
 #define SC_CAP(key,expr) do{lua_pushboolean(L,layout&&(expr));lua_setfield(L,-2,key);}while(0)
     SC_CAP("active",g_scene_methods.active||mg_scene_call(MSC_ACTIVE));
@@ -143,17 +147,20 @@ static int l_mg_scene_info(lua_State*L){
     return 1;
 }
 static int l_mg_scene_active(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();char e[400]={0};int32_t handle;
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();char e[400]={0};int32_t handle;
     if(!mg_scene_layout(e,sizeof e)||!mg_scene_active(&handle,e,sizeof e))return mg_error(L,e);
     lua_pushinteger(L,handle);void*name=mg_scene_name(handle);if(name)push_il2str(L,name);else lua_pushliteral(L,"");return 2;
 }
 static int l_mg_scene_create(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();char e[400]={0};
     const char*name=luaL_checkstring(L,1);size_t len=strlen(name);
     if(len<7||len>=160||strncmp(name,"UKMAP_",6))return mg_error(L,"scene name must begin UKMAP_ and fit 159 bytes");
     for(size_t i=0;i<len;i++)if(!((name[i]>='a'&&name[i]<='z')||(name[i]>='A'&&name[i]<='Z')||(name[i]>='0'&&name[i]<='9')||strchr("_.-",name[i])))return mg_error(L,"invalid custom scene name");
     if(!mg_scene_layout(e,sizeof e))return mg_error(L,e);
-    if(!g_scene_methods.create1&&!mg_scene_params_layout())return mg_error(L,"CreateSceneParameters layout is unavailable");int slot=-1;
+    if(!g_scene_methods.create1&&!mg_scene_params_layout())return mg_error(L,"CreateSceneParameters layout is unavailable");
+    int slot=-1;
     for(int i=0;i<16;i++)if(!g_owned_scenes[i].handle||!mg_scene_loaded(g_owned_scenes[i].handle)){slot=i;break;}
     if(slot<0)return mg_error(L,"custom scene budget exhausted");
     void*str=A.string_new(name);if(!str)return mg_error(L,"scene name allocation failed");uint32_t sh=A.gchandle_new(str,0);int32_t handle=0,physics=0;int ok=0;
@@ -162,12 +169,14 @@ static int l_mg_scene_create(lua_State*L){
         void(*fn)(void*,const int32_t*,int32_t*)=mg_scene_call(MSC_CREATE);
         if(fn){fn(str,&physics,&handle);ok=handle!=0;}else snprintf(e,sizeof e,"CreateScene compiled wrapper and engine icall unavailable");
     }
-    if(sh)A.gchandle_free(sh);if(!ok)return mg_error(L,e[0]?e:"CreateScene returned invalid handle");
+    if(sh)A.gchandle_free(sh);
+    if(!ok)return mg_error(L,e[0]?e:"CreateScene returned invalid handle");
     g_owned_scenes[slot].handle=handle;snprintf(g_owned_scenes[slot].name,sizeof g_owned_scenes[slot].name,"%s",name);
     lua_pushinteger(L,handle);return 1;
 }
 static int l_mg_scene_activate(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);char e[400]={0};
     if(!mg_scene_loaded(handle))return mg_error(L,"cannot activate an unloaded scene");
     int32_t previous=0;if(mg_scene_active(&previous,e,sizeof e)&&previous==handle){lua_pushboolean(L,1);return 1;}
     int ok=0;if(g_scene_methods.activate){void*r=NULL;void*a[]={&handle};if(!mg_invoke(g_scene_methods.activate,NULL,a,&r,e,sizeof e))return mg_error(L,e);ok=r&&*(uint8_t*)A.object_unbox(r);}
@@ -176,11 +185,14 @@ static int l_mg_scene_activate(lua_State*L){
     lua_pushboolean(L,ok);return 1;
 }
 static int l_mg_scene_of(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();LObj*o=luaL_checkudata(L,1,MT_OBJ);char e[400]={0};int32_t handle=0;
-    if(!mg_go_alive(o->obj)||!mg_scene_of(o->obj,&handle,e,sizeof e))return mg_error(L,"GameObject scene unavailable");lua_pushinteger(L,handle);return 1;
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();LObj*o=luaL_checkudata(L,1,MT_OBJ);char e[400]={0};int32_t handle=0;
+    if(!mg_go_alive(o->obj)||!mg_scene_of(o->obj,&handle,e,sizeof e))return mg_error(L,"GameObject scene unavailable");
+    lua_pushinteger(L,handle);return 1;
 }
 static int l_mg_scene_loaded(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);lua_pushboolean(L,mg_scene_loaded(handle));return 1;
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);lua_pushboolean(L,mg_scene_loaded(handle));return 1;
 }
 static int mg_scene_transform(void *go,void **out,char *e,size_t n){
     if(g_scene_methods.get_transform)return mg_invoke(g_scene_methods.get_transform,go,NULL,out,e,n);
@@ -193,7 +205,8 @@ static int mg_scene_parent(void *tr,void **out,char *e,size_t n){
     *out=fn(tr);return 1;
 }
 static int l_mg_scene_move(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();LObj*o=luaL_checkudata(L,1,MT_OBJ);int32_t handle=(int32_t)luaL_checkinteger(L,2);char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();LObj*o=luaL_checkudata(L,1,MT_OBJ);int32_t handle=(int32_t)luaL_checkinteger(L,2);char e[400]={0};
     if(!mg_go_alive(o->obj)||!mg_scene_loaded(handle))return mg_error(L,"scene move object/destination is not alive");
     void*tr=NULL,*parent=NULL;if(!mg_scene_transform(o->obj,&tr,e,sizeof e)||!tr||!mg_scene_parent(tr,&parent,e,sizeof e))return mg_error(L,e);
     if(parent)return mg_error(L,"MoveGameObjectToScene accepts root objects only");
@@ -202,7 +215,8 @@ static int l_mg_scene_move(lua_State*L){
     int32_t actual=0;if(!mg_scene_of(o->obj,&actual,e,sizeof e)||actual!=handle)return mg_error(L,"GameObject did not move to requested scene");lua_pushboolean(L,1);return 1;
 }
 static int l_mg_scene_roots(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);char e[400]={0};
     if(!mg_scene_loaded(handle)||!g_scene_methods.find_all||(!g_scene_methods.get_transform&&!mg_scene_call(MSC_TRANSFORM))||(!g_scene_methods.get_parent&&!mg_scene_call(MSC_PARENT)))return mg_error(L,"scene root enumeration APIs unavailable");
     void*k=g_scene_methods.go_class,*type=k?A.type_get_object(A.class_get_type(k)):NULL,*array=NULL;void*a[]={type};
     if(!type||!mg_invoke(g_scene_methods.find_all,NULL,a,&array,e,sizeof e)||!array)return mg_error(L,"scene object enumeration failed");
@@ -214,16 +228,19 @@ static int l_mg_scene_roots(lua_State*L){
         if(!mg_scene_transform(data[i],&tr,e,sizeof e)||!tr||!mg_scene_parent(tr,&parent,e,sizeof e)||parent)continue;
         push_obj(L,data[i]);lua_rawseti(L,-2,++written);
     }
-    if(ah)A.gchandle_free(ah);return 1;
+    if(ah)A.gchandle_free(ah);
+    return 1;
 }
 static int l_mg_scene_unload(lua_State*L){
-    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);int owned=mg_owned_scene(handle);char e[400]={0};
+    if(!mg_main())return mg_error(L,"scene APIs require Unity main thread");
+    mg_scene_methods();int32_t handle=(int32_t)luaL_checkinteger(L,1);int owned=mg_owned_scene(handle);char e[400]={0};
     if(owned<0)return mg_error(L,"only UKMap-created scenes may be unloaded");
     int32_t active=0;if(!mg_scene_active(&active,e,sizeof e))return mg_error(L,e);if(active==handle)return mg_error(L,"switch active scene before unloading custom scene");
     if(!mg_scene_loaded(handle)){g_owned_scenes[owned].handle=0;lua_pushboolean(L,1);return 1;}
     void*r=NULL;if(g_scene_methods.unload){void*a[]={&handle};if(!mg_invoke(g_scene_methods.unload,NULL,a,&r,e,sizeof e))return mg_error(L,e);}
     else{void*(*fn)(const int32_t*,int32_t)=mg_scene_call(MSC_UNLOAD);if(!fn)return mg_error(L,"UnloadSceneAsync compiled wrapper/icall unavailable");r=fn(&handle,0);}
-    if(!r)return mg_error(L,"custom scene unload did not return an operation");g_owned_scenes[owned].handle=0;push_obj(L,r);return 1;
+    if(!r)return mg_error(L,"custom scene unload did not return an operation");
+    g_owned_scenes[owned].handle=0;push_obj(L,r);return 1;
 }
 static int l_mg_type_name(lua_State*L){
     LObj*o=luaL_checkudata(L,1,MT_OBJ);void*k=A.object_get_class(o->obj);lua_pushfstring(L,"%s.%s",A.class_get_namespace(k),A.class_get_name(k));return 1;

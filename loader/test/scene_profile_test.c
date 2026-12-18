@@ -13,7 +13,8 @@ static void verify_image(const char *path){
     EXPECT((uintptr_t)out.manager==(uintptr_t)image+0x5e2bac);EXPECT((uintptr_t)out.activate==(uintptr_t)image+0x5e3ce8);
     image[0x5e3ce8]^=1;EXPECT(!mg_native_profile((uintptr_t)image,mp,mapped->e_phnum,&out));image[0x5e3ce8]^=1;
     unsigned char id[]={0x2a,0x6a,0xa8,0xca,0x1a,0x4d,0xd3,0x0f};unsigned char *found=NULL;
-    for(size_t i=0;i+sizeof id<=total;i++)if(!memcmp(image+i,id,sizeof id)){found=image+i;break;}assert(found);
+    for(size_t i=0;i+sizeof id<=total;i++)if(!memcmp(image+i,id,sizeof id)){found=image+i;break;}
+    assert(found);
     *found^=1;EXPECT(!mg_native_profile((uintptr_t)image,mp,mapped->e_phnum,&out));*found^=1;
     for(int i=0;i<mapped->e_phnum;i++)if(mp[i].p_type==PT_LOAD&&(mp[i].p_flags&PF_X)){
         uint32_t flags=mp[i].p_flags;mp[i].p_flags&=~PF_X;EXPECT(!mg_native_profile((uintptr_t)image,mp,mapped->e_phnum,&out));mp[i].p_flags=flags;
@@ -27,5 +28,6 @@ int main(int argc,char**argv){
     EXPECT(!mg_native_profile((uintptr_t)bytes,&ph,1,&out));EXPECT(!mg_native_profile(0,&ph,1,&out));
     EXPECT(!mg_native_range(UINTPTR_MAX-4,&ph,1,2,9,PF_R));EXPECT(!mg_native_profile((uintptr_t)bytes,&ph,129,&out));
     if(argc>1)verify_image(argv[1]);
-    if(failures)return 1;puts("PASS invalid/truncated/overflowing native profiles are rejected without engine calls");return 0;
+    if(failures)return 1;
+    puts("PASS invalid/truncated/overflowing native profiles are rejected without engine calls");return 0;
 }

@@ -61,7 +61,8 @@ static void pt_world_restore(void) {
             }
             pt_world.set_gravity(b->rb,b->gravity);
         }
-        if(b->rb_handle)A.gchandle_free(b->rb_handle);if(b->eid_handle)A.gchandle_free(b->eid_handle);
+        if(b->rb_handle)A.gchandle_free(b->rb_handle);
+        if(b->eid_handle)A.gchandle_free(b->eid_handle);
     }
     pt_world.count=0;pt_world_particle_pause(0);
     for(int i=0;i<pt_world.particle_count;i++) {
@@ -142,7 +143,8 @@ static int pt_world_particle_add(lua_State *L) {
 }
 static void pt_world_remove(int index) {
     PTFrozenBody *b=&pt_world.bodies[index];
-    if(b->rb_handle)A.gchandle_free(b->rb_handle);if(b->eid_handle)A.gchandle_free(b->eid_handle);
+    if(b->rb_handle)A.gchandle_free(b->rb_handle);
+    if(b->eid_handle)A.gchandle_free(b->eid_handle);
     pt_world.bodies[index]=pt_world.bodies[--pt_world.count];
 }
 static void pt_world_before(void) {

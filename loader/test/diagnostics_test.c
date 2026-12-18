@@ -50,7 +50,8 @@ int main(void) {
     c=ml_read_startup(directory);CHECK(c.console==0 && (c.status&ML_CFG_MIGRATED));
     c=parse("\xef\xbb\xbf # comment\r\n console = 1 ; comment\r\n");
     CHECK(c.console==1 && c.status==0);
-    c=parse("");CHECK(c.console==0);
+    c=parse("");CHECK(c.console==0 && !c.profile);
+    c=parse("profile=1\n");CHECK(c.profile==1 && !c.status);
     c=parse("garbage\nconsole=0\n");CHECK(c.console==0 && (c.status&ML_CFG_UNKNOWN));
     c=parse("0\nconsole=1\n");CHECK(c.console==1 && (c.status&ML_CFG_UNKNOWN));
     const char *bad[]={"2","true","yes","1junk","","-1","1=0"};

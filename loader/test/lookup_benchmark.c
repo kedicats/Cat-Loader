@@ -38,6 +38,6 @@ int main(int argc,char **argv){
     }
     qsort(samples,(size_t)frames,sizeof(double),cmp_double);
     printf("{\"mods\":%d,\"metadata_width\":%d,\"frames\":%d,\"workload\":\"%s\",\"p50_us\":%.3f,\"p95_us\":%.3f,\"p99_us\":%.3f,\"cold_frame_us\":%.3f,\"method_iterations\":%lu,\"lua_kib\":%d,\"cache_bytes\":%zu,\"callbacks\":%d}\n",
-      mods,width,frames,workload,samples[frames/2],samples[(int)(frames*.95)],samples[(int)(frames*.99)],cold,method_walks-before,lua_gc(g_L,LUA_GCCOUNT),sizeof ml_methods+sizeof ml_fields+sizeof ml_classes,mods*frames);
+      mods,width,frames,workload,samples[frames/2],samples[(int)(frames*.95)],samples[(int)(frames*.99)],cold,method_walks-before,lua_gc(g_L,LUA_GCCOUNT),sizeof ml_methods+sizeof ml_fields+sizeof ml_classes+sizeof ml_getters,mods*frames);
     free(samples);lua_close(g_L);if(g_log)fclose(g_log);return 0;
 }

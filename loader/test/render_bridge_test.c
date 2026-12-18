@@ -86,6 +86,9 @@ int main(){
  run("il2cpp.new(rclass,73,2,4,false)");assert(route==3);
  puts("PASS string keyword, pass bool, enum, per-renderer and indexed MPB and enum/bool ctor routing");
 
+#ifdef ML_GAME_6B
+ run("m:SetFloat('_Legacy',-3.75);assert(m:GetInt('_Legacy')==-3); m:SetFloat('_Legacy',4)");
+#endif
  g_all[11]=&shader;
  run("assert(b:GetFloat('_Outline')==4);m:SetKeyword('KW',true);assert(m:IsKeywordEnabled('KW'));m:SetKeyword('KW',false);assert(not m:IsKeywordEnabled('KW'));assert(not pcall(function()m:SetKeyword({},true)end));assert(il2cpp.array(single,{.5}));assert(il2cpp.array(ref,{cam}))");
  run("m:SetColor('_Color',{r=1,g=1,b=1});assert(m:GetColor('_Color').a==1);m:SetColor('_Color',{r=1,a=0});assert(m:GetColor('_Color').a==0);m:SetShaderPassEnabled('P',0);assert(not m:GetShaderPassEnabled('P'))");
@@ -100,7 +103,7 @@ int main(){
  ADD("SetRenderTarget",bad,&T_void,2,&rti.type,&rti.type);
  ADD("SetRenderTarget",twoTargets,&T_void,2,&rtarr.type,&rti.type);
  push_cls(L,&rti);lua_setglobal(L,"rti");push_obj(L,a_object_new(&cb));lua_setglobal(L,"cb");
- for(int i=1;i<=3;i++){int v[10]={100+i};push_raw(L,&rti.type,v);char nm[5];snprintf(nm,5,"rt%d",i);lua_setglobal(L,nm);}
+ for(int i=1;i<=3;i++){int v[10]={100+i};push_raw(L,&rti.type,v);char nm[16];snprintf(nm,sizeof nm,"rt%d",i);lua_setglobal(L,nm);}
  run("cb:SetRenderTarget(il2cpp.array(rti,{rt1,rt2}),rt3);assert(not pcall(function()il2cpp.array(rti,{cam})end))");
  assert(route==7);
  k=&img;st=16;
@@ -108,11 +111,16 @@ int main(){
  ADD("LoadImage",loaded,&T_bool,2,&T_cam,&T_cam);
  push_cls(L,k);lua_setglobal(L,"images");
  lua_pushcfunction(L,render_take);lua_setglobal(L,"take");
+#ifdef ML_GAME_6B
+ assert(render_owner==0);
+ lua_close(L);return 0;
+#endif
  assert(render_owner>0);
  g_scope.id=render_owner+1;
  run("r:SetPropertyBlock(b);r:SetPropertyBlock(b,2);local q=take();assert(#q==2 and q[1][2]==r and q[1][3]=='@block' and q[1][4]==-1 and q[2][4]==2)");
  run("assert(images.LoadImage(cam,cam));m:SetFloat('_Outline',1);local events=take();assert(#events==2 and events[1][2]==cam and events[2][2]==m and events[2][3]=='_Outline' and events[2][4]==1 and take()==nil)");
  run("m:SetTexture('_MainTex',cam);m.mainTexture=cam;m:SetTexture('_Other',cam);local ev=take();assert(#ev==2);for _,v in ipairs(ev)do assert(v[2]==m and v[3]=='@primary' and v[4]==cam)end");
+ run("for i=1,300 do m:SetFloat('_Outline',i) end;local ev=take();assert(#ev==300 and ev[300][4]==300)");
  puts("PASS main slot assignments, setter and exclusion of unrelated texture changes");
  puts("PASS typed MRT stride, boxed type checks, overload routing and live render dispatch");
  lua_close(L);return 0;

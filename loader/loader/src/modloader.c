@@ -1,10 +1,11 @@
-// Ultrakill Cat Loader 1.7 Beta; full startup, no selectable stages.
+// Ultrakill Cat Loader 1.8; full startup, no selectable stages.
 // Based on supplied v0.11.3 C source; compatible Lua/IL2CPP API retained.
 
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <link.h>
 #include <math.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,7 @@
 #include <fcntl.h>
 
 #include "diagnostics.h"
-#define ML_LOADER_VERSION "Ultrakill Cat Loader 1.7 Beta"
+#define ML_LOADER_VERSION "Ultrakill Cat Loader 1.8"
 #if defined(__aarch64__) || (defined(__arm__) && defined(ML_ARMV7_HOOKS)) || defined(ML_RENDER_TEST)
 #define ML_RENDER_HUD 1
 #endif
@@ -688,10 +689,29 @@ static int call_bound(lua_State *L) {
 #endif
     int any = 0;
     void *m = find_method(L, klass, name, argc, first, is_static ? 1 : -1, &any);
+#if defined(ML_GAME_6B) && defined(ML_RENDER_HUD)
+    /* Unity's legacy GetInt/SetInt access float-backed material values.
+     * Never map true integer shader properties onto the float API. */
+    int as_int=0;
+    if(!m && !is_static && argc==1 && !strcmp(name,"FindChild") && render_class(klass,"UnityEngine","Transform"))
+        m=find_method(L,klass,"Find",1,first,0,NULL);
+    if(!m && !is_static && argc==1 && !strcmp(name,"GetInt") && render_class(klass,"UnityEngine","Material")){
+        m=find_method(L,klass,"GetFloat",1,first,0,NULL);
+        as_int=1;
+    }
+    if(!m && !is_static && argc==2 && !strcmp(name,"SetInt") && render_class(klass,"UnityEngine","Material"))
+        m=find_method(L,klass,"SetFloat",2,first,0,NULL);
+#endif
     if (!m) return luaL_error(L, "%s.%s: no method with %d parameters", A.class_get_name(klass), name, argc);
     uint32_t ifl = 0;
     int st = (A.method_get_flags(m, &ifl) & 0x10) != 0;
     int results=invoke_method(L,m,obj,first,st);
+#if defined(ML_GAME_6B) && defined(ML_RENDER_HUD)
+    if(as_int && results==1 && lua_isnumber(L,-1)){
+        double value=lua_tonumber(L,-1);
+        if(value>=INT_MIN && value<=INT_MAX){lua_pop(L,1);lua_pushinteger(L,(int)value);}
+    }
+#endif
 #ifdef ML_RENDER_HUD
     if(render_owner && g_scope.id>render_owner && !st && (argc==1 || argc==2) &&
        !strcmp(name,"SetPropertyBlock") && (render_class(klass,"UnityEngine","MeshRenderer") ||
@@ -701,7 +721,6 @@ static int call_bound(lua_State *L) {
         if(argc==1)lua_pushinteger(L,-1);
         render_event(L,lua_upvalueindex(1),tag,argc==1?tag+1:first+1);
         lua_settop(L,tag-1);
-        lua_pop(L,1);
     }
     if(g_scope.id>render_owner && render_owner && name[0]=='L' && !strcmp(name,"LoadImage") &&
        results==1 && lua_toboolean(L,-1) && st && argc>=2 && render_class(klass,"UnityEngine","ImageConversion"))
@@ -712,25 +731,27 @@ static int call_bound(lua_State *L) {
          (argc==1 && !strcmp(name,"set_mainTexture"))) && render_class(klass,"UnityEngine","Material"))
         render_binding(L,lua_upvalueindex(1),first+argc-1);
     if(g_scope.id>render_owner && render_owner && argc==2 && !st && name[0]=='S' &&
-       (!strcmp(name,"SetFloat")||!strcmp(name,"SetInt")) && render_class(klass,"UnityEngine","Material") &&
+       (!strcmp(name,"SetFloat")||!strcmp(name,"SetInt")||!strcmp(name,"SetInteger")) && render_class(klass,"UnityEngine","Material") &&
        (lua_type(L,first)==LUA_TNUMBER || (lua_type(L,first)==LUA_TSTRING && !strcmp(lua_tostring(L,first),"_Outline"))))
         render_event(L,lua_upvalueindex(1),first,first+1);
 #endif
     return results;
 }
 
-static void push_bound(lua_State *L, int upidx_is_obj, void *klass_or_idx, const char *name, int is_static) {
-    (void)upidx_is_obj;
+static void push_bound(lua_State *L,void *klass_or_idx,int is_static) {
     if (is_static) lua_pushlightuserdata(L, klass_or_idx);
     else lua_pushvalue(L, 1);
-    lua_pushstring(L, name);
+    lua_pushvalue(L,2); /* retain the existing __index key */
     lua_pushinteger(L, is_static);
     lua_pushcclosure(L, call_bound, 3);
 }
 
 static int try_getter(lua_State *L, void *klass, const char *key, void *obj, int is_static) {
-    char gn[200];
-    snprintf(gn, sizeof gn, "get_%s", key);
+    if(ml_getter_absent(klass,key))return -1;
+    char gn[200]="get_";
+    size_t len=strlen(key);
+    if(len>=sizeof gn-4)return -1;
+    memcpy(gn+4,key,len+1);
     int any = 0;
     void *m = find_method(L, klass, gn, 0, 1, is_static ? 1 : -1, &any);
     if (!m) return -1;
@@ -747,7 +768,7 @@ static int obj_index(lua_State *L) {
     if (f) return read_field(L, o->obj, f);
     int r = try_getter(L, klass, key, o->obj, 0);
     if (r >= 0) return r;
-    push_bound(L, 1, NULL, key, 0);
+    push_bound(L,NULL,0);
     return 1;
 }
 
@@ -798,7 +819,7 @@ static int cls_index(lua_State *L) {
     if (f && (A.field_get_flags(f) & 0x10)) return read_field(L, NULL, f);
     int r = try_getter(L, c->klass, key, NULL, 1);
     if (r >= 0) return r;
-    push_bound(L, 0, c->klass, key, 1);
+    push_bound(L,c->klass,1);
     return 1;
 }
 
@@ -1162,20 +1183,39 @@ static int l_read_bytes(lua_State *L) {
     return 2;
 }
 
-/* il2cpp.read_ptr(yol) -> bellek adresi (tamsayi), boyut  (IntPtr alan metotlar icin; sizdirir, bir kez kullan) */
+/* Lua full userdata is non-moving. Anchor each returned buffer through
+ * on_stop (including scene changes), then let the owning VM reclaim it. */
+static char ml_buffers;
+static void ml_drop_buffers(lua_State *L,int owner) {
+    if(lua_rawgetp(L,LUA_REGISTRYINDEX,&ml_buffers)==LUA_TTABLE){
+        lua_pushnil(L);lua_rawseti(L,-2,owner);
+    }
+    lua_pop(L,1);
+}
 static int l_read_ptr(lua_State *L) {
-    const char *path = luaL_checkstring(L, 1);
-    FILE *f = fopen(path, "rb");
-    if (!f) { lua_pushnil(L); lua_pushfstring(L, "Could not open file: %s", path); return 2; }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 64 * 1024 * 1024) { fclose(f); return luaL_error(L, "File too large/invalid"); }
-    void *buf = malloc((size_t)sz);
-    if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(buf); return luaL_error(L, "Read error"); }
+    const char *path=luaL_checkstring(L,1);
+    struct stat st;
+    if(stat(path,&st)!=0){lua_pushnil(L);lua_pushfstring(L,"Could not open file: %s",path);return 2;}
+    if(!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>64*1024*1024)
+        return luaL_error(L,"File too large/invalid");
+    size_t sz=(size_t)st.st_size;
+    if(lua_rawgetp(L,LUA_REGISTRYINDEX,&ml_buffers)!=LUA_TTABLE){
+        lua_pop(L,1);lua_newtable(L);lua_pushvalue(L,-1);
+        lua_rawsetp(L,LUA_REGISTRYINDEX,&ml_buffers);
+    }
+    int owner=g_scope.id;
+    if(lua_rawgeti(L,-1,owner)!=LUA_TTABLE){
+        lua_pop(L,1);lua_newtable(L);lua_pushvalue(L,-1);lua_rawseti(L,-3,owner);
+    }
+    void *buf=lua_newuserdatauv(L,sz,0);
+    FILE *f=fopen(path,"rb");
+    if(!f){lua_pushnil(L);lua_pushfstring(L,"Could not open file: %s",path);return 2;}
+    int ok=fread(buf,1,sz,f)==sz && fgetc(f)==EOF && !ferror(f);
     fclose(f);
-    lua_pushinteger(L, (lua_Integer)(uintptr_t)buf);
-    lua_pushinteger(L, sz);
+    if(!ok)return luaL_error(L,"Read error");
+    lua_rawseti(L,-2,(lua_Integer)lua_rawlen(L,-2)+1);
+    lua_pushinteger(L,(lua_Integer)(uintptr_t)buf);
+    lua_pushinteger(L,(lua_Integer)sz);
     return 2;
 }
 
@@ -1621,6 +1661,7 @@ static int l_log(lua_State *L) {
 /* ================= mod yukleme + her kare tick ================= */
 static void pt_abort_owner(lua_State *,int);
 static void pt_release_owner(lua_State *,int);
+static void mg_release_owner(int);
 static void pt_watchdog(lua_State *);
 static void *runtime_body_code(void *);
 #include "beta1_mods.inc"
@@ -1670,7 +1711,7 @@ static Hook g_hk[HK_MAX];
 static int g_nhk;
 static int g_in_hook;
 static pthread_t g_main_th;
-static int g_main_th_set;
+static _Atomic int g_main_th_set;
 static void online_clear_owner(int owner);
 static int online_intercept(Hook *,HkRegs *);
 static void online_source_enter(Hook *,HkRegs *);
@@ -1806,7 +1847,8 @@ void *hk_pre_c(unsigned idx, HkRegs *r) {
     if(pt_getter(h,r))return NULL;
     if(mapguard_intercept(h,r))return NULL;
     int skip = 0;
-    if (h->cpre) { h->cpre(r, &skip); h->fired++; if(!skip){online_source_enter(h,r);pt_enter(h,r);}return skip ? NULL : orig; }
+    if (h->cpre) { h->cpre(r, &skip); __atomic_add_fetch(&h->fired,1,__ATOMIC_RELAXED); if(!skip){online_source_enter(h,r);pt_enter(h,r);}return skip ? NULL : orig; }
+    if(!g_main_th_set || !pthread_equal(pthread_self(),g_main_th)){online_source_enter(h,r);pt_enter(h,r);return orig;}
     int dispatch=hk_can_dispatch(),owned_reentry=hk_owned_reentry(h,g_scope.id);
     int reentrant=((h->pt_reentrant&&h->npre<=1&&h->npost<=1)||owned_reentry)&&g_main_th_set&&pthread_equal(pthread_self(),g_main_th)&&g_L&&g_lua_state==1&&!g_in_hook;
     if (!h->npre || (!dispatch&&!reentrant)) {online_source_enter(h,r);pt_enter(h,r);return orig;}
@@ -1821,7 +1863,7 @@ void *hk_pre_c(unsigned idx, HkRegs *r) {
     else skip = lua_toboolean(L, -1);
     lua_settop(L, top);
     g_in_hook = 0;
-    h->fired++;
+    __atomic_add_fetch(&h->fired,1,__ATOMIC_RELAXED);
     if(!skip){online_source_enter(h,r);pt_enter(h,r);}
     return skip ? NULL : orig;
 }
@@ -1832,6 +1874,7 @@ void hk_post_c(unsigned idx, HkRegs *r) {
     pt_leave(h,r);
     if(h->maps_guard && mapguard_active())return;
     if (h->cpost) { h->cpost(r); return; }
+    if(!g_main_th_set || !pthread_equal(pthread_self(),g_main_th))return;
     int dispatch=hk_can_dispatch(),owned_reentry=hk_owned_reentry(h,g_scope.id);
     int reentrant=((h->pt_reentrant&&h->npre<=1&&h->npost<=1)||owned_reentry)&&g_main_th_set&&pthread_equal(pthread_self(),g_main_th)&&g_L&&g_lua_state==1&&!g_in_hook;
     if (!h->npost || (!dispatch&&!reentrant)) return;
@@ -1861,7 +1904,7 @@ static void hk_sig(void *m, char *out, size_t n) {
 
 #include "beta1_allocation.inc"
 
-#define HK_ERR(...) do { char _m[900]; snprintf(_m, sizeof _m, __VA_ARGS__); lua_pushnil(L); lua_pushstring(L, _m); L_("HOOK: %s", _m); return 2; } while (0)
+#define HK_ERR(...) do { char _m[1600]; snprintf(_m, sizeof _m, __VA_ARGS__); lua_pushnil(L); lua_pushstring(L, _m); L_("HOOK: %s", _m); return 2; } while (0)
 
 static int l_hook(lua_State *L) {
     LCls *c = (LCls *)luaL_testudata(L, 1, MT_CLS);
@@ -1946,7 +1989,7 @@ static int l_hook_info(lua_State *L) {
     lua_createtable(L, 0, 6);
     lua_pushstring(L, h->name); lua_setfield(L, -2, "name");
     lua_pushinteger(L, (lua_Integer)__atomic_load_n(&h->hits, __ATOMIC_RELAXED)); lua_setfield(L, -2, "hits");
-    lua_pushinteger(L, (lua_Integer)h->fired); lua_setfield(L, -2, "fired");
+    lua_pushinteger(L, (lua_Integer)__atomic_load_n(&h->fired,__ATOMIC_RELAXED)); lua_setfield(L, -2, "fired");
     lua_pushinteger(L, h->errs); lua_setfield(L, -2, "errs");
     lua_pushinteger(L,listener_count(h->pre,h->npre));lua_setfield(L,-2,"pre");
     lua_pushinteger(L,listener_count(h->post,h->npost));lua_setfield(L,-2,"post");
@@ -2122,9 +2165,10 @@ static void *runtime_body_code(void *code) {
 
 static int patch_slot(void *mi, void (*hook)(void *, const void *), int idx, const char *label) {
     void **slot = (void **)mi;
-    void *orig = *slot;
+    void *orig = __atomic_load_n(slot,__ATOMIC_ACQUIRE);
     if (!orig) { L_("HOOK: %s.Update code missing (stripped)", label); return 0; }
     long ps = sysconf(_SC_PAGESIZE);
+    if(ps<=0 || (ps&(ps-1)))return 0;
     void *page = (void *)((uintptr_t)slot & ~(uintptr_t)(ps - 1));
     if (mprotect(page, (size_t)ps, PROT_READ | PROT_WRITE) != 0) {
         L_("HOOK: mprotect failed errno=%d", errno);
@@ -2168,6 +2212,12 @@ static void lua_smoke(void) {
     lua_close(L);
 }
 
+static int ml_ready(size_t n,size_t *previous,double *since,double now){
+    if(n<2 || n>=100000 || n!=*previous){
+        *previous=n;*since=now;return 0;
+    }
+    return now-*since>=2.0;
+}
 static void *worker(void *arg) {
     (void)arg;
     L_("STEP worker started (full loader)");
@@ -2182,28 +2232,28 @@ static void *worker(void *arg) {
     L_("STEP resolving API");
     if (!resolve_api()) { L_("ERROR: required il2cpp functions missing"); return NULL; }
 
-    /* il2cpp_domain_get() domain yoksa OLUSTURUR ve baslamadan cagrilirsa cokertir.
-       il2cpp_domain_get_assemblies(NULL,&n) ise sadece global vektor boyutunu okur: guvenli. */
-    L_("STEP waiting for assemblies");
-    size_t first = 0;
-    for (int i = 0; i < 1200 && !first; i++) {
-        size_t n = 0;
-        A.domain_get_assemblies(NULL, &n);
-        if (n > 0 && n < 100000) first = n;
-        else usleep(100 * 1000);
+    /* domain_get can create a domain. Never call it as a probe.
+     * Both supported runtimes export the non-creating corlib accessor. */
+    void *(*corlib)(void)=dlsym(g_il2cpp,"il2cpp_get_corlib");
+    void (*detach)(void *)=dlsym(g_il2cpp,"il2cpp_thread_detach");
+    if(!corlib || !detach){L_("Missing runtime readiness exports");return NULL;}
+    double deadline=now_s()+120,stable=0;
+    size_t previous=0;
+    void *unity=NULL;
+    while(now_s()<deadline){
+        if(!unity)unity=dlopen("libunity.so",RTLD_NOW|RTLD_NOLOAD);
+        size_t n=0;
+        if(unity && corlib())A.domain_get_assemblies(NULL,&n);
+        if(ml_ready(n,&previous,&stable,now_s()))break;
+        usleep(100000);
     }
-    if (!first) { L_("ERROR: assembly list remained empty for 120 seconds"); return NULL; }
-    L_("assembly count=%zu; waiting 15 seconds for il2cpp initialization", first);
-    sleep(15);
-    L_("STEP domain_get (initialization complete)");
-    void *domain = A.domain_get();
-    L_("domain=%p", domain);
-    if (!domain) return NULL;
-    L_("STEP thread_attach");
-    A.thread_attach(domain);
-
-    L_("STEP installing hooks");
+    if(unity)dlclose(unity);
+    if(now_s()>=deadline){L_("IL2CPP/Unity readiness timeout; hooks skipped");return NULL;}
+    void *domain=A.domain_get();
+    void *thread=domain?A.thread_attach(domain):NULL;
+    if(!thread){L_("Runtime thread attach failed");return NULL;}
     install_runtime_hooks();
+    detach(thread);
     return NULL;
 }
 

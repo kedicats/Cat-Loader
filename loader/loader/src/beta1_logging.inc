@@ -1,7 +1,7 @@
 /* Included after g_log/g_lk; no Unity or Lua API work is performed here. */
 typedef struct { int id; char name[64]; const char *phase; } MLScope;
 static MLScope g_scope = {0, "loader", "boot"};
-static int g_console_enabled;
+static int g_console_enabled,g_profile_enabled;
 static MLPanel g_panel_settings=ML_PANEL_DEFAULTS;
 /* Keep every message. Only defer INFO file flushes on the active tick thread;
  * worker messages and warning/error records remain immediately durable. */
@@ -67,7 +67,7 @@ static void L_(const char *format,...) {
 }
 
 static void read_settings(void) {
-    MLStartup config=ml_read_startup(g_dir);g_console_enabled=config.console;g_panel_settings=config.panel;
+    MLStartup config=ml_read_startup(g_dir);g_console_enabled=config.console;g_profile_enabled=config.profile;g_panel_settings=config.panel;
     if(config.status&ML_CFG_CREATED)L_(ML_SETTINGS_FILE " created: console=%d",config.console);
     if(config.status&ML_CFG_MIGRATED)L_("Legacy stage.txt console setting migrated; stage selection removed; starting full loader");
     if(config.status&ML_CFG_LAYOUT_UPDATED)L_("Panel layout v2: compact rectangle; subsequent manual resizing is preserved");

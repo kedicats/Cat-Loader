@@ -17,7 +17,7 @@ enum {
 #define ML_PANEL_LAYOUT_VERSION 2
 #define ML_PANEL_DEFAULTS {.61,.54,.36,.40,0}
 typedef struct { double x,y,width,height; int minimized; } MLPanel;
-typedef struct { int console,layout_version; MLPanel panel; unsigned status, bad_lines; } MLStartup;
+typedef struct { int console,layout_version,profile; MLPanel panel; unsigned status, bad_lines; } MLStartup;
 /* Always starts the full loader. Legacy stage.txt supplies console only on
  * first migration; its numeric stage is never used or rewritten. */
 MLStartup ml_read_startup(const char *directory);

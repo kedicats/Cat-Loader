@@ -12,6 +12,7 @@ local scratchBlock
 local pending,ring,cursor={},{},0
 local ctx,post,scene,outlineId,roots
 local watched={}
+local controllers={"NewMovement","GunControl","FistControl"}
 local untilCheck,untilDiscovery,elapsed=0,0,0
 local lastError,announced
 local function alive(o)
@@ -176,7 +177,7 @@ local function record(a,draws,signature)
     -- real renderer/submesh draws. Bound the number of fullscreen passes.
     table.sort(draws,function(x,y)
         if x.rid~=y.rid then return x.rid<y.rid end
-        return x.slot<y.slot
+        return x.order<y.order
     end)
     local groups=maskCount(#draws)
     local function mask(bit)
@@ -224,9 +225,11 @@ local function consume(events)
                 local value
                 if scratchBlock:HasFloat(outlineId) then value=scratchBlock:GetFloat(outlineId)>.75 end
                 if value~=nil or was then
-                    if not was then was={owner=owner,obj=obj,slots={}};blocks[rid]=was end
-                    if was.slots[v]~=value or was.owner~=owner then dirty=true end
-                    was.slots[v]=value;was.owner=owner
+                    if not was then was={obj=obj,slots={}};blocks[rid]=was end
+                    local old=was.slots[v]
+                    if not old or old.value~=value or old.owner~=owner then dirty=true end
+                    if value==nil then was.slots[v]=nil
+                    else was.slots[v]={value=value,owner=owner} end
                     if not next(was.slots) then blocks[rid]=nil end
                 end
             end
@@ -254,26 +257,37 @@ local function consume(events)
     return dirty
 end
 local function prune(pool,owners)
+    local function live(owner)
+        if owners[owner]==nil then owners[owner]=_render_owner_alive(owner) end
+        return owners[owner]
+    end
     for k,item in pairs(pool) do
-        if owners[item.owner]==nil then owners[item.owner]=_render_owner_alive(item.owner) end
-        if not owners[item.owner] or not alive(item.obj) then pool[k]=nil end
+        if item.slots then
+            for i,slot in pairs(item.slots) do
+                if not live(slot.owner) then item.slots[i]=nil end
+            end
+        end
+        if not alive(item.obj) or (item.slots and not next(item.slots)) or
+           (item.owner and not live(item.owner)) then pool[k]=nil end
     end
 end
 -- Unity uses a per-slot block instead of the renderer block when present.
 -- Read the applied copy, never retain a mod's reusable property block.
 local function selected(m,r,rid,index)
-    if blocks[rid] then
+    if blocks[rid] and (blocks[rid].slots[index] or blocks[rid].slots[-1]) then
         if r.HasPropertyBlock and r:HasPropertyBlock() then
             scratchBlock=scratchBlock or il2cpp.new(C.MaterialPropertyBlock)
             r:GetPropertyBlock(scratchBlock,index)
-            if scratchBlock.isEmpty then r:GetPropertyBlock(scratchBlock) end
-            if scratchBlock:HasFloat(outlineId) then return scratchBlock:GetFloat(outlineId)>.75 end
+            local slot=index
+            if scratchBlock.isEmpty then r:GetPropertyBlock(scratchBlock);slot=-1 end
+            if blocks[rid].slots[slot] and scratchBlock:HasFloat(outlineId) then return scratchBlock:GetFloat(outlineId)>.75 end
         end
     end
     local state=explicit[id(m)]
-    if state then return state.enabled end
+    if state and state.obj==m then return state.enabled end
     local tex=m.mainTexture
-    return alive(tex) and textures[id(tex)]~=nil
+    local item=alive(tex) and textures[id(tex)]
+    return item and item.obj==tex
 end
 -- DrawRenderer does not honor GameObject visibility changes after recording.
 -- Check only known skinned HUD objects between the more expensive scene scans.
@@ -308,13 +322,15 @@ local function gather(r,draws,parts,seen)
                         mesh=mf and mf.sharedMesh
                     end
                 end
-                if alive(mesh) and i<=mesh.subMeshCount then
+                if alive(mesh) and mesh.subMeshCount>0 then
+                    -- Unity draws excess materials over the final submesh.
+                    local slot=math.min(i,mesh.subMeshCount)-1
                     local shown=visible(r,go)
                     watched[rid]={r=r,go=go,shown=shown}
                     if not shown then return end
                     local cull=m:GetFloat("_CullMode")
-                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=i-1,cull=cull}
-                    parts[#parts+1]=table.concat({rid,id(mesh),i,id(sh),cull},"/")
+                    draws[#draws+1]={r=r,rid=rid,sh=sh,slot=slot,order=i,cull=cull}
+                    parts[#parts+1]=table.concat({rid,id(mesh),i,slot,id(sh),cull},"/")
                 end
             end
         end
@@ -329,8 +345,11 @@ local function discover(cam)
         end
     end
     add(cam)
-    local player=il2cpp.find_object(il2cpp.class("NewMovement"))
-    add(player)
+    -- Arms and swapped weapons can be parented outside the camera/player.
+    for _,name in ipairs(controllers) do
+        local k=il2cpp.class(name)
+        if k then add(il2cpp.find_object(k)) end
+    end
     untilDiscovery=elapsed+3
 end
 local function sample()
@@ -378,7 +397,12 @@ local function sample()
     for k,root in pairs(roots) do
         if not alive(root) then roots[k]=nil
         else
-            for _,r in pairs(root:GetComponentsInChildren(C.Renderer,includeInactive)) do gather(r,draws,parts,seen) end
+            for _,r in pairs(root:GetComponentsInChildren(C.Renderer,includeInactive)) do
+                local ok,err=pcall(gather,r,draws,parts,seen)
+                if not ok and lastError~=tostring(err) then
+                    lastError=tostring(err);log("HUD renderer skipped: "..lastError)
+                end
+            end
         end
     end
     if #draws==0 then

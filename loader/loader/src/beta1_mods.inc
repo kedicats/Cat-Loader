@@ -30,10 +30,44 @@ static int docall(lua_State *L,int arguments,int results) {
     int status=lua_pcall(L,arguments,results,base);lua_remove(L,base);
     return status;
 }
+/* Count hooks are inherited by new Lua threads. Use the current call's
+ * deadline, never one captured by a suspended coroutine. Do not longjmp
+ * through a native frame or replace a mod's own debug hook. */
+static double now_s(void);
+static double ml_deadline;
+static void ml_watch(lua_State *L,lua_Debug *ar){
+    (void)ar;
+    if(ml_deadline && now_s()>=ml_deadline)
+        luaL_error(L,"Lua callback exceeded time budget");
+}
+typedef struct {int owner;unsigned count;double total,peak,start;} MLProfile;
+static MLProfile ml_profiles[64];
+static void ml_sample(int owner,const char *name,double start,double end){
+    MLProfile *p=&ml_profiles[(unsigned)owner%64];
+    if(p->owner!=owner)*p=(MLProfile){.owner=owner,.start=start};
+    double elapsed=end-start;
+    p->total+=elapsed;p->count++;
+    if(elapsed>p->peak)p->peak=elapsed;
+    if(end-p->start>=10){
+        Lx_(ML_INFO,name,"profile","%u callbacks, inclusive mean %.3f ms, peak %.3f ms",
+            p->count,1000*p->total/p->count,1000*p->peak);
+        *p=(MLProfile){.owner=owner,.start=end};
+    }
+}
 static int docall_owned(lua_State *L,int arguments,int results,int owner,const char *name,const char *phase) {
     MLScope previous=g_scope;
+    double outer=ml_deadline,start=now_s();
+    double limit=(!strcmp(phase,"chunk")||!strcmp(phase,"on_start")||owner==g_manager_component.owner)?15.:2.;
+    ml_deadline=start+limit;
+    if(outer && outer<ml_deadline)ml_deadline=outer;
+    if(!lua_gethook(L))lua_sethook(L,ml_watch,LUA_MASKCOUNT,16384);
     g_scope.id=owner;snprintf(g_scope.name,sizeof g_scope.name,"%s",name?name:"loader");g_scope.phase=phase;
     int status=docall(L,arguments,results);
+    double end=now_s();
+    ml_deadline=outer;
+    if(g_profile_enabled)ml_sample(owner,g_scope.name,start,end);
+    if(status==LUA_OK && end-start>=limit)
+        Lx_(ML_WARNING,g_scope.name,phase,"Slow callback %.0f ms (native work cannot be interrupted)",1000*(end-start));
     if(status!=LUA_OK)pt_abort_owner(L,owner);
     g_scope=previous;
     return status;
@@ -175,6 +209,8 @@ static int load_script(lua_State *L,Mod *destination,const char *name,const unsi
 failed:
     disable_owner_hooks(L,candidate.owner);
     pt_release_owner(L,candidate.owner);
+    ml_drop_buffers(L,candidate.owner);
+    mg_release_owner(candidate.owner);
     if(candidate.upd!=LUA_NOREF)luaL_unref(L,LUA_REGISTRYINDEX,candidate.upd);
     if(candidate.stop!=LUA_NOREF)luaL_unref(L,LUA_REGISTRYINDEX,candidate.stop);
     lua_settop(L,top);return 0;
@@ -219,6 +255,8 @@ static int unload_mod(lua_State *L,const char *name) {
         }
         disable_owner_hooks(L,mod->owner);
         pt_release_owner(L,mod->owner);
+        ml_drop_buffers(L,mod->owner);
+        mg_release_owner(mod->owner);
         luaL_unref(L,LUA_REGISTRYINDEX,mod->stop);
         luaL_unref(L,LUA_REGISTRYINDEX,mod->upd);
         luaL_unref(L,LUA_REGISTRYINDEX,mod->env);

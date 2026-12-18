@@ -66,7 +66,7 @@ int main(void){
  CHECK(add(&b,NULL));CHECK(!b.gravity&&!b.asleep&&b.velocity.x==0);CHECK(b.impulse.x==3);
  step();CHECK(b.asleep&&b.position.x==5);CHECK(pt_world.bodies[0].velocity.x==13);
  int writes=vector_writes,poses=pose_writes,reads=vector_reads;
- for(int i=0;i<100;i++)step();CHECK(vector_writes==writes&&pose_writes==poses&&vector_reads==reads);
+ for(int i=0;i<100;i++){step();}CHECK(vector_writes==writes&&pose_writes==poses&&vector_reads==reads);
  b.velocity.x=5;b.impulse.x=2;b.asleep=0;step();CHECK(b.asleep&&b.position.x==5);CHECK(pt_world.bodies[0].velocity.x==20);
  pt_world_restore();CHECK(b.gravity&&!b.asleep&&b.velocity.x==20&&b.angular.y==1);CHECK(pt_world.count==0&&handles==freed);
  BodyFixture original_sleep=body();original_sleep.asleep=1;original_sleep.gravity=0;CHECK(add(&original_sleep,NULL));step();pt_world_restore();CHECK(original_sleep.asleep&&!original_sleep.gravity);
@@ -87,7 +87,7 @@ int main(void){
  BodyFixture *crowd=calloc(500,sizeof *crowd);CHECK(crowd!=NULL);
  for(int i=0;i<500;i++){crowd[i]=body();crowd[i].asleep=1;CHECK(add(&crowd[i],NULL));}
  writes=vector_writes;poses=pose_writes;reads=vector_reads;unsigned long skipped=pt_world.sleep_skips;
- for(int i=0;i<100;i++)step();CHECK(vector_writes==writes&&pose_writes==poses&&vector_reads==reads);
+ for(int i=0;i<100;i++){step();}CHECK(vector_writes==writes&&pose_writes==poses&&vector_reads==reads);
  CHECK(pt_world.sleep_skips-skipped==100000);pt_world_restore();CHECK(handles==freed&&pt_world.count==0);
  /* Render-time world uniforms freeze without touching material colors. */
  pt.active=1;pt_shader.ready=1;pt_shader.hook=0;pt_shader.get_vector=shader_get;pt_shader.set_vector=shader_set;pt.get_time=NULL;

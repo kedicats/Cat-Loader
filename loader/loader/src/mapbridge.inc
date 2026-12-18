@@ -65,14 +65,16 @@ static int l_mg_mesh(lua_State*L){
         uint32_t start=uk_u32(v.spans+i*8),count=uk_u32(v.spans+i*8+4);
         arrays[3]=A.array_new(ik,count);if(!arrays[3]){snprintf(error,sizeof error,"index array allocation");goto done;}handles[3]=A.gchandle_new(arrays[3],0);
         memcpy((char*)arrays[3]+header,v.index_data+4ull*start,4ull*count);value=(int32_t)i;args[0]=arrays[3];args[1]=&value;
-        if(!mg_invoke(st,mesh,args,NULL,error,sizeof error))goto done;A.gchandle_free(handles[3]);handles[3]=0;arrays[3]=NULL;
+        if(!mg_invoke(st,mesh,args,NULL,error,sizeof error))goto done;
+        A.gchandle_free(handles[3]);handles[3]=0;arrays[3]=NULL;
     }
     if(!mg_invoke(bounds,mesh,NULL,NULL,error,sizeof error))goto done;
     push_obj(L,mesh);ok=1;
 done:
     for(int i=0;i<4;i++)if(handles[i])A.gchandle_free(handles[i]);
     if(!ok&&mesh){void*destroy=mg_method(find_class("UnityEngine.Object"),"Destroy","UnityEngine.Object",1);void*a[1]={mesh};char ignored[128];if(destroy)mg_invoke(destroy,NULL,a,NULL,ignored,sizeof ignored);}
-    if(mh)A.gchandle_free(mh);free(bytes);return ok?1:mg_error(L,error);
+    if(mh)A.gchandle_free(mh);
+    free(bytes);return ok?1:mg_error(L,error);
 }
 /* A typed object[] construction is needed for Renderer.sharedMaterials. The
  * write barrier is used; an arbitrary numeric address is never accepted. */
@@ -114,27 +116,54 @@ static int l_mg_list(lua_State*L){
     const char*sub=luaL_checkstring(L,1);if(strcmp(sub,"maps")&&strcmp(sub,"map_imports"))return mg_error(L,"only maps and map_imports may be listed");
     char path[1600];snprintf(path,sizeof path,"%s/%s",g_dir,sub);mkdir(path,0700);DIR*d=opendir(path);lua_newtable(L);if(!d)return 1;
     struct dirent*entry;int i=0;while((entry=readdir(d))&&i<8192){if(entry->d_name[0]=='.'||!uk_safe_path(entry->d_name,0))continue;
-        char target[1800];snprintf(target,sizeof target,"%s/%s",path,entry->d_name);struct stat st;if(lstat(target,&st)||(!S_ISDIR(st.st_mode)&&!S_ISREG(st.st_mode)))continue;
+        char target[1900];snprintf(target,sizeof target,"%s/%s",path,entry->d_name);struct stat st;if(lstat(target,&st)||(!S_ISDIR(st.st_mode)&&!S_ISREG(st.st_mode)))continue;
         lua_createtable(L,0,3);lua_pushstring(L,entry->d_name);lua_setfield(L,-2,"name");lua_pushboolean(L,S_ISDIR(st.st_mode));lua_setfield(L,-2,"directory");lua_pushinteger(L,st.st_size);lua_setfield(L,-2,"bytes");lua_rawseti(L,-2,++i);
     }closedir(d);return 1;
 }
-typedef struct{pthread_mutex_t lock;pthread_t thread;int state,serial,ok;char source[1600],root[1200],destination[128],error[512];}MgImport;
+typedef struct{pthread_mutex_t lock;pthread_t thread;int state,serial,ok,owner;char source[1600],root[1200],destination[128],error[512];}MgImport;
 static MgImport g_mg_import={.lock=PTHREAD_MUTEX_INITIALIZER};
-static void*mg_import_worker(void*unused){(void)unused;MgImport*j=&g_mg_import;int ok=uk_import_archive(j->source,j->root,j->destination,sizeof j->destination,j->error,sizeof j->error);pthread_mutex_lock(&j->lock);j->ok=ok;j->state=2;pthread_mutex_unlock(&j->lock);return NULL;}
+/* A finished job never needs to join the Unity thread. Keep the staging
+ * buffers reserved until the importer has actually stopped using them. */
+static void mg_release_owner(int owner){
+    MgImport *j=&g_mg_import;
+    pthread_mutex_lock(&j->lock);
+    if(j->owner==owner){
+        if(j->state==1)j->state=3; /* finish without publishing */
+        else if(j->state==2)j->state=0;
+    }
+    pthread_mutex_unlock(&j->lock);
+}
+static void*mg_import_worker(void*unused){
+    (void)unused;
+    MgImport*j=&g_mg_import;
+    int ok=uk_import_archive(j->source,j->root,j->destination,sizeof j->destination,j->error,sizeof j->error);
+    pthread_mutex_lock(&j->lock);
+    j->ok=ok;
+    j->state=j->state==3?0:2;
+    pthread_mutex_unlock(&j->lock);
+    return NULL;
+}
 static int l_mg_import_start(lua_State*L){
     const char*relative=luaL_checkstring(L,1);char source[1600];if(strncmp(relative,"map_imports/",12)||!mg_path(relative,source,sizeof source))return mg_error(L,"put the .ukmap file in ModLoader/map_imports");
     const char*ext=strrchr(relative,'.');if(!ext||strcmp(ext,".ukmap"))return mg_error(L,"expected .ukmap archive");
     MgImport*j=&g_mg_import;pthread_mutex_lock(&j->lock);if(j->state){pthread_mutex_unlock(&j->lock);return mg_error(L,"an import is already pending; poll its result");}
-    snprintf(j->source,sizeof j->source,"%s",source);snprintf(j->root,sizeof j->root,"%s/maps",g_dir);mkdir(j->root,0700);j->error[0]=j->destination[0]=0;j->state=1;j->serial++;
-    int code=pthread_create(&j->thread,NULL,mg_import_worker,NULL);int id=j->serial;if(code)j->state=0;pthread_mutex_unlock(&j->lock);
-    if(code)return mg_error(L,"cannot start import worker");lua_pushinteger(L,id);return 1;
+    snprintf(j->source,sizeof j->source,"%s",source);snprintf(j->root,sizeof j->root,"%s/maps",g_dir);mkdir(j->root,0700);j->error[0]=j->destination[0]=0;j->state=1;j->owner=g_scope.id;j->serial=j->serial==INT_MAX?1:j->serial+1;
+    int code=pthread_create(&j->thread,NULL,mg_import_worker,NULL);int id=j->serial;if(code)j->state=0;else pthread_detach(j->thread);pthread_mutex_unlock(&j->lock);
+    if(code)return mg_error(L,"cannot start import worker");
+    lua_pushinteger(L,id);return 1;
 }
 static int l_mg_import_poll(lua_State*L){
     int id=(int)luaL_checkinteger(L,1);MgImport*j=&g_mg_import;pthread_mutex_lock(&j->lock);
-    if(id!=j->serial||!j->state){pthread_mutex_unlock(&j->lock);return mg_error(L,"unknown import job");}
+    if(id!=j->serial||!j->state||j->owner!=g_scope.id||j->state==3){pthread_mutex_unlock(&j->lock);return mg_error(L,"unknown import job");}
     if(j->state==1){pthread_mutex_unlock(&j->lock);lua_pushliteral(L,"running");return 1;}
-    int ok=j->ok;char result[512];snprintf(result,sizeof result,"%s",ok?j->destination:j->error);pthread_mutex_unlock(&j->lock);pthread_join(j->thread,NULL);
-    pthread_mutex_lock(&j->lock);j->state=0;pthread_mutex_unlock(&j->lock);lua_pushstring(L,ok?"done":"error");lua_pushstring(L,result);return 2;
+    int ok=j->ok;
+    char result[sizeof j->error];
+    size_t size=ok?sizeof j->destination:sizeof j->error;
+    memcpy(result,ok?j->destination:j->error,size);
+    result[size-1]=0;
+    j->state=0;
+    pthread_mutex_unlock(&j->lock);
+    lua_pushstring(L,ok?"done":"error");lua_pushstring(L,result);return 2;
 }
 static int mg_guard_hook(const char*class_name,const char*method,int argc,int required,char*error,size_t cap){
     void*k=find_class(class_name);void*m=k?A.class_get_method_from_name(k,method,argc):NULL;
@@ -145,10 +174,12 @@ static int mg_guard_hook(const char*class_name,const char*method,int argc,int re
     Hook*h=&g_hk[g_nhk];memset(h,0,sizeof*h);h->mi=m;h->code=code;h->nparam=(int)A.method_get_param_count(m);
     uint32_t flags=0;h->is_static=(A.method_get_flags(m,&flags)&0x10)!=0;snprintf(h->name,sizeof h->name,"%s.%s",class_name,method);
     const char*why=hk_classify(h,m);if(why){snprintf(error,cap,"guard ABI: %s",why);return 0;}
-    if(hk_install(code,(unsigned)g_nhk,&h->orig,error,cap))return 0;h->used=1;h->maps_guard=1;g_nhk++;return 1;
+    if(hk_install(code,(unsigned)g_nhk,&h->orig,error,cap))return 0;
+    h->used=1;h->maps_guard=1;g_nhk++;return 1;
 }
 static int l_mg_guard_begin(lua_State*L){
-    if(!mg_main())return mg_error(L,"score guard requires main thread");char e[600];
+    if(!mg_main())return mg_error(L,"score guard requires main thread");
+    char e[600];
     static const struct{const char*c,*m;int n,required;}methods[]={
         {"GameProgressSaver","SaveProgress",1,1},{"GameProgressSaver","SaveRank",0,1},
         {"GameProgressSaver","SetBestCyber",1,0},{"GameProgressSaver","SecretFound",1,0},

@@ -72,7 +72,8 @@ int uk_safe_path(const char*name,int directory){
     for(const char*p=name;;p++){
         unsigned char c=(unsigned char)*p;
         if(c=='/'||!c){size_t n=(size_t)(p-part);if(!n){if(!c&&directory&&p>name&&p[-1]=='/')return 1;return 0;}
-            if((n==1&&part[0]=='.')||(n==2&&part[0]=='.'&&part[1]=='.'))return 0;part=p+1;if(!c)break;
+            if((n==1&&part[0]=='.')||(n==2&&part[0]=='.'&&part[1]=='.'))return 0;
+            part=p+1;if(!c)break;
         }else if(c<=32||c>=127||c=='\\'||c==':')return 0;
     }return 1;
 }

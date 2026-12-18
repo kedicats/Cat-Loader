@@ -14,7 +14,8 @@ static int mg_native_ready(const MgNativeScene*b,void **manager){
     void **v=NULL;__builtin_memcpy(&v,m,sizeof v);
     uintptr_t at=(uintptr_t)v;
     if(at<b->vtable_low||at>b->vtable_high||b->vtable_high-at<3*sizeof(void*)||v[2]!=(void*)b->lookup)return 0;
-    if(manager)*manager=m;return 1;
+    if(manager)*manager=m;
+    return 1;
 }
 static int mg_native_activate(const MgNativeScene*b,int32_t handle){
     void *m=NULL;if(!mg_native_ready(b,&m))return 0;

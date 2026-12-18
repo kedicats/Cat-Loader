@@ -35,8 +35,27 @@ static MClass C_Obj, C_Str, C_F32, C_I32, C_Bool, C_Vec3, C_Cam, C_CamArr, C_Mod
 static MType T_void, T_f32, T_i32, T_bool, T_str, T_vec3, T_cam, T_camarr, T_mode, T_bytearr, T_ptr;
 static void *g_cam;
 
+/* Mock managed heap. Real Unity collects boxes and strings after handle
+ * release. Free this fixture's objects at process exit for LeakSanitizer. */
+typedef struct MockAlloc { struct MockAlloc *next; max_align_t data[]; } MockAlloc;
+static MockAlloc *objects_head;
+static void mock_collect(void){
+    while(objects_head){
+        MockAlloc *a=objects_head;
+        objects_head=a->next;
+        free(a);
+    }
+}
 static void *newobj(MClass *k, size_t size) {
-    Hdr *h = (Hdr *)calloc(1, size);
+    static int registered;
+    if(!registered){
+        if(atexit(mock_collect)!=0)abort();
+        registered=1;
+    }
+    MockAlloc *a=calloc(1,sizeof *a+size);
+    assert(a);
+    a->next=objects_head;objects_head=a;
+    Hdr *h = (Hdr *)a->data;
     h->klass = k;
     return h;
 }
@@ -469,7 +488,7 @@ int main(void) {
         "assert(Cam.ReadPtr(ptr, pn) == 15, 'IntPtr aktarimi')\n"
         "local nb, er = il2cpp.read_bytes(MOD_DIR..'/yok.bin'); assert(nb == nil and er, 'olmayan dosya')\n"
         "assert(il2cpp.version == '0.11.3', 'uyumlu API surumu')\n"
-        "assert(il2cpp.loader_version=='Ultrakill Cat Loader 1.7 Beta' and il2cpp.loader_version~=il2cpp.version, 'loader build metadata is distinct from compatible API version')\n"
+        "assert(il2cpp.loader_version=='Ultrakill Cat Loader 1.8' and il2cpp.loader_version~=il2cpp.version, 'loader build metadata is distinct from compatible API version')\n"
         "assert(Cam.MAXHP == 99, 'literal alan okuma')\n"
         "local ins = il2cpp.inspect(c); assert(ins.hp == 3 and ins.label == 'abc', 'inspect nesne: '..tostring(ins.hp))\n"
         "assert(ins.counter == nil and ins.MAXHP == nil, 'inspect nesne statik icermemeli')\n"
