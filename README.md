@@ -1,27 +1,20 @@
-# Ultrakill Cat Loader
+# Cat Loader
 
-**1.7 Beta** · Android · Lua 5.5 · IL2CPP API 0.11.3
+**1.7 Beta** · Android · ARM64 (64-bit) · ARMv7 (32-bit) · Lua 5.5
 
-Cat Loader lets you install Lua mods from a ZIP, change their settings and manage them inside ULTRAKILL on Android. **Mister Cat** maintains the project.
+Cat Loader lets players install Lua mods from ZIP files, edit settings and manage mods in the game. It gives mod authors a Lua API for working with Unity and IL2CPP on Android.
 
-[Lua API overview](docs/MODDING.md) · [Build the loader](docs/BUILDING.md) · [Community Discord](https://example.invalid/local)
+[Lua API](docs/MODDING.md) · [Examples](docs/MODDING.md#examples) · [Build guide](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-Cat Loader started with Lua scripts installed by hand. Players can now manage mods in the game, and authors can use the same bridge for custom scenes and multiplayer. Our [Discord community](https://example.invalid/local) has around 1,600 members who share mods, test builds and report issues.
+## Compatibility
 
-Two independent projects using Cat Loader are now in beta. **Online Multiplayer** supports rooms of up to six players on 8D. **KindLevelLoader** loads custom levels from `.ukmap` packages. Both are distributed separately.
+Cat Loader is an independent fan project for unofficial Android ports of ULTRAKILL. It has no affiliation with the game's developers or publisher. This repository contains the loader source and development tools. It does not include the game, its assets or an APK.
 
-[Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Lua examples](docs/MODDING.md#examples)
+The game must already be configured to load the native library. Choose the [build target](docs/BUILDING.md#build-android-libraries) that matches the game and its process architecture. A 64-bit phone can run a 32-bit process.
 
-## Choose your build
+## Community
 
-Match the loader to the **game version** and the **game process architecture**. A 64-bit phone can run a 32-bit game.
-
-| Game | 64-bit library | 32-bit library | What changes |
-| --- | --- | --- | --- |
-| **8D** | `arm64-v8a` | `armeabi-v7a` | Native HUD outline integration |
-| **6B** | `arm64-v8a` | `armeabi-v7a` | Legacy settings layout and game-specific rendering path |
-
-Both builds expose the same Lua API version. A mod that relies on specific game classes, scenes or shaders may still need a separate version for each game.
+Cat Loader grew from manually installed Lua scripts into an in-game mod manager. Our Discord community has around 1,600 members. Players share mods, test builds on different phones and report compatibility issues.
 
 ## Manage mods in the game
 
@@ -41,6 +34,6 @@ Changes queued during a level take effect when you return to the main menu. **Re
 
 ## License and credits
 
-AI tools assisted with implementation, debugging and documentation. Community playtests helped identify issues on Android devices.
+Mister Cat maintains Cat Loader with help from community testers. AI tools assisted with coding, debugging and documentation.
 
-This independent fan project is maintained by Mister Cat. External contributions are closed. The [proprietary license](LICENSE) prohibits using protected project material to create another mod loader. Independent Lua mods are welcome. [Third-party notices](docs/BUILDING.md#third-party-notices) apply separately.
+External contributions are closed. The [proprietary license](LICENSE) prohibits using protected project material to create another mod loader. Independent Lua mods are welcome. [Third-party notices](docs/BUILDING.md#third-party-notices) apply separately.

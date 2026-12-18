@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(timestopper_modloader C)
+project(CatLoader C)
 if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
   message(FATAL_ERROR "Use the Android NDK toolchain with ANDROID_ABI=arm64-v8a and ANDROID_PLATFORM=android-24")
 endif()

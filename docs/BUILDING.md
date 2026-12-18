@@ -16,6 +16,13 @@ Host tests exercise the bridge, settings and mod lifecycle with fixtures. The [s
 
 ## Build Android libraries
 
+| Target | ARM64 | ARMv7 | Notes |
+| --- | --- | --- | --- |
+| 8D | `arm64-v8a` | `armeabi-v7a` | Native HUD outline integration |
+| 6B | `arm64-v8a` | `armeabi-v7a` | Legacy settings layout without the 8D HUD pass |
+
+Both targets expose Lua bridge API 0.11.3. Game classes, scenes and shaders can differ. The library requires a compatible host that loads it at startup. Copying a library into an unmodified APK alone does not add that integration.
+
 Continue in `loader/`. For ARM64, install the host LLVM 19 runtime and `dpkg-deb`. The setup script downloads pinned compiler and header packages into `toolchain/`. For ARMv7, set `ANDROID_NDK_ROOT` to Android NDK r27d. The build downloads a pinned ShadowHook archive.
 
 ```sh
