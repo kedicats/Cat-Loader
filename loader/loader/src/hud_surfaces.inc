@@ -64,10 +64,9 @@ static int hud_groups(lua_State *L,const HudPoint *v,int nv,const int32_t *idx,i
         int shared=0;
         for(int j=0;j<3;j++)for(int k=0;k<3;k++)shared+=idx[3*a+j]==idx[3*b+k];
         /* A shared index does not guarantee a smooth fold. Keep shallow
-         * bends joined (30 degrees), and ignore near-flat split seams
-         * (12 degrees) even when skinning has perturbed their normals. */
+         * indexed bends joined but retain the original UV seam tolerance. */
         float cosine=u.x*w.x+u.y*w.y+u.z*w.z;
-        if(cosine>(shared>=2?.8660254f:.9781476f))
+        if(cosine>(shared>=2 ? .8660254f : .9998f))
             f[hud_root(f,b)].parent=hud_root(f,a);
     }
     int used=0;

@@ -150,7 +150,7 @@ local function drawDetails(a)
                 cb:DrawMesh(s.mesh,s.matrix,s.material,s.first+i-1,0)
             end
         end
-        cb:Blit(a.targets[2],a.output,a.detailComposite,3)
+        cb:Blit(a.targets[2],a.output,a.composite,3)
     end
     cb:SetRenderTarget(a.output,a.z)
     if not a.detailAttached then
@@ -170,11 +170,6 @@ local function beforeRender(_,_,cam)
         clearDetail(a);a.detailFailed=true
         log("HUD surface pass unavailable: "..tostring(why))
     end
-end
--- Pass 3 uses SrcAlpha/OneMinusSrcAlpha. Keep the actual HUD hue and
--- allow the shaded surface to show through overlapping surface bits.
-local function detailTint(mat,c)
-    mat:SetColor("_OutlineColor",{r=c.r,g=c.g,b=c.b,a=c.a*.28})
 end
 local function prepareDetail(a,draws)
     if not _hud_surface_masks or a.detailFailed then return end
@@ -204,13 +199,6 @@ local function prepareDetail(a,draws)
         if not renderHook then log("HUD surfaces unavailable: "..tostring(h)) end
     end
     if renderHook then
-        if not a.detailComposite then
-            local m=il2cpp.new(C.Material,a.shader)
-            a.detailComposite=m
-            m:SetFloat("_DebugOutlineData",0)
-            m:SetFloat("_OutlinesEnabled",1)
-            detailTint(m,a.color or {r=1,g=1,b=1,a=1})
-        end
         for _,v in ipairs(draws) do v.depthMaterial=maskMaterial(a,v.sh,v.cull,true) end
         a.detailDraws=draws
     end
@@ -236,7 +224,6 @@ local function release()
     ctx=nil
     if a.cb then pcall(function() a.cb:Dispose() end) end
     for _,m in pairs(a.materials) do destroy(m) end
-    destroy(a.detailComposite)
     destroy(a.composite)
     for _,t in ipairs(a.targets) do
         pcall(function()t:Release()end)
@@ -611,7 +598,6 @@ local function sample(swapped)
             local old=ctx.color
             if not old or old.r~=color.r or old.g~=color.g or old.b~=color.b or old.a~=color.a then
                 ctx.composite:SetColor("_OutlineColor",color)
-                if ctx.detailComposite then detailTint(ctx.detailComposite,color) end
                 ctx.color=color
             end
         end
