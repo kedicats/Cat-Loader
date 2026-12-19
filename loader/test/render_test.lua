@@ -278,16 +278,16 @@ function il2cpp.new(c,...)
  if c=="Mesh" then
   created=created+1
   local m=object{owned=true,isReadable=true,vertices={}}
-  function m:GetTriangles(i)assert(i==0);return {0,1,2,3,4,5}end
-  function m:SetTriangles(t,i,calc)assert(i>=1 and i<=3 and #t==3 and not calc)end
+  function m:GetTriangles(i)assert(i==0 or i==1);return {0,1,2,3,4,5}end
+  function m:SetTriangles(t,i,calc)assert(i>=1 and i<=7 and #t==3 and not calc)end
   return m
  end
  local x=oldNew(c,...)
  if c=="Rendering.CommandBuffer" then
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
    assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and pass==0)
-   if slot==0 then assert(self.private and mask._ZWrite==1);self.occluder=mesh.pose;return end
-   assert(slot<=3 and self.occluder==mesh.pose and mask._ZWrite==0)
+   if mask._ZWrite==1 then assert(self.private and slot<=1);self.occluder=mesh.pose;return end
+   assert(slot<=7 and self.occluder==mesh.pose and mask._ZWrite==0)
    assert(matrix.m03==renderFrame)
    assert(math.abs(mesh.y*matrix.m11-.375)<1e-6 and math.abs(mesh.z*matrix.m22+.25)<1e-6,
           "double-scaled HUD mask")
@@ -409,3 +409,16 @@ on_update(.2);preRender(nil,nil,camera)
 assert(bakes==#group and detail and #detail.passes==3,logs[#logs])
 on_shutdown();assert(cbCount==0 and created==destroyed)
 print("PASS combined 9040-vertex loadout, three detail passes")
+
+-- Two active material slots must not cause duplicate animation bakes.
+local multi=group[1]
+multi.sharedMaterials={mat,mat}
+multi.sharedMesh.subMeshCount=2
+group={multi}
+local before=bakes
+dofile("loader/builtin/render.lua")
+events={{8,image},{8,mat,"@primary",image}}
+for i=1,60 do on_update(.016);preRender(nil,nil,camera) end
+assert(bakes-before==60 and detail and #detail.passes==3,logs[#logs])
+on_shutdown();assert(cbCount==0 and created==destroyed)
+print("PASS 60 bakes for 60 dual-slot frames")

@@ -65,23 +65,33 @@ local function visible(r,go)
 end
 local function pose(s,v)
     local r=v.r
-    if not alive(r) or not visible(r,v.go) or (v.filter or r).sharedMesh~=v.mesh then return false end
-    local mesh=s.mesh
+    local group=s.group
+    if not group.posed and (not alive(r) or not visible(r,v.go) or (v.filter or r).sharedMesh~=v.mesh) then return false end
+    local mesh=group.mesh
     if not mesh then
-        if v.skinned then mesh=il2cpp.new(C.Mesh)
+        if v.skinned then
+            mesh=il2cpp.new(C.Mesh)
+            group.mesh=mesh
+            if mesh.MarkDynamic then mesh:MarkDynamic() end
         else
             mesh=C.Object.Instantiate(v.mesh)
             assert(alive(mesh) and mesh~=v.mesh,"cannot copy static mesh")
+            group.mesh=mesh
         end
-        s.mesh=mesh
     end
-    -- The imported mesh need not be CPU-readable. Unity writes the posed
-    -- geometry to a private, readable Mesh. Never change r.sharedMesh.
-    -- In 8D, useScale=true selects the full world-to-local inverse.
-    -- The default removes only translation and rotation, so DrawMesh
-    -- would apply the rig's scale a second time.
-    if v.skinned then r:BakeMesh(mesh,true) end
-    s.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
+    -- All slots of a renderer share a single pose. Keep imported submeshes
+    -- intact and append disjoint ranges for their private mask indices.
+    if not group.posed then
+        if v.skinned then r:BakeMesh(mesh,true) end
+        group.matrix=assert(r.transform.localToWorldMatrix,"missing mesh transform")
+        if not group.sized or v.skinned then
+            mesh.subMeshCount=group.count
+            group.sized=true
+        end
+        group.posed=true
+    end
+    s.mesh=mesh
+    s.matrix=group.matrix
     if not s.indices then
         assert(mesh.vertexCount==v.mesh.vertexCount and mesh.isReadable,"unreadable bake")
         -- Cache only topology. The camera context owns a bounded ring,
@@ -99,12 +109,10 @@ local function pose(s,v)
             cache.pos=pos;cache[pos]=key
             cache[key]={source=v.mesh,indices=s.indices}
         end
-        s.first=v.mesh.subMeshCount
         s.material=maskMaterial(ctx,v.sh,v.cull)
     end
     -- A rigid attachment only needs a new world matrix after its first draw.
     if not v.skinned and s.uploaded then return true end
-    mesh.subMeshCount=s.first+#s.indices
     for i,tri in ipairs(s.indices) do mesh:SetTriangles(tri,s.first+i-1,false) end
     s.uploaded=true
     return true
@@ -119,7 +127,9 @@ local function drawDetails(a)
     if not list or a.detailFailed then return end
     local maxPass=0
     local cb=a.detailCB
-    if cb then cb:Clear() end
+    if cb and not a.cleared then cb:Clear() end
+    a.cleared=false
+    for _,group in pairs(a.surfaces) do group.posed=false end
     for _,v in ipairs(list) do
         local s=v.surface
         if s then s.ready=false end
@@ -129,7 +139,7 @@ local function drawDetails(a)
                 s.ready=true;maxPass=math.max(maxPass,#s.indices)
             elseif not ok or ready==nil then
                 if not ok then log("HUD surfaces skipped: "..tostring(ready)) end
-                destroy(s.mesh);s.mesh=nil;s.indices=nil;s.failed=true
+                s.indices=nil;s.failed=true
             end
         end
     end
@@ -199,11 +209,16 @@ local function prepareDetail(a,draws)
     for _,v in ipairs(draws) do
         if v.skinned or (v.filter and v.mesh.isReadable) then
             local size=v.mesh.vertexCount
-            local key=v.rid.."/"..v.slot
-            if size and size>=3 and size<=8192 and size<=budget and not a.surfaces[key] then
+            local group=a.surfaces[v.rid]
+            if not group and size and size>=3 and size<=8192 and size<=budget then
                 budget=budget-size
-                v.surface={}
-                a.surfaces[key]=v.surface
+                group={count=v.mesh.subMeshCount,slots={}}
+                a.surfaces[v.rid]=group
+            end
+            if group and not group.slots[v.slot] then
+                group.slots[v.slot]=true
+                v.surface={group=group,first=group.count}
+                group.count=group.count+3
             end
         end
     end
@@ -654,7 +669,7 @@ function on_update(dt)
             untilCheck=elapsed+.10;sample(swapped)
         end
         -- Never replay the last pose if the camera callback is skipped.
-        if ctx and ctx.detailCB then ctx.detailCB:Clear() end
+        if ctx and ctx.detailCB then ctx.detailCB:Clear();ctx.cleared=true end
     end)
     if not ok then
         release();post=nil;roots=nil;untilCheck=elapsed+2
