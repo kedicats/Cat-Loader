@@ -122,6 +122,40 @@ end
 local function setFoldTint(m,c)
     m:SetColor("_OutlineColor",{r=c.r,g=c.g,b=c.b,a=c.a*.6})
 end
+-- Project the same posed mesh from a lateral offset. Scaling about the
+-- eye preserves perspective size while placing it behind the HUD depth.
+local function rear(a,cb,list)
+    if not a.rear then
+        if a.cam.orthographic then return end
+        local sh=C.Shader.Find("Unlit/Color")
+        if not alive(sh) or not sh.isSupported then return end
+        a.rear=il2cpp.new(C.Material,sh)
+        a.rear:SetColor("_Color",{r=.85,g=.79,b=1,a=1})
+    end
+    local c=a.cam.cameraToWorldMatrix
+    local scale,shift=16,.052
+    local x=(1-scale)*c.m03+scale*shift*c.m00
+    local y=(1-scale)*c.m13+scale*shift*c.m10
+    local z=(1-scale)*c.m23+scale*shift*c.m20
+    cb:SetRenderTarget(a.output,a.private[1])
+    for _,v in ipairs(list) do
+        local s=v.surface
+        if s and s.ready then
+            local g=s.group
+            if not g.shifted then
+                local m=s.matrix
+                local d=g.rearMatrix or {m30=0,m31=0,m32=0,m33=1}
+                d.m00,d.m01,d.m02,d.m03=m.m00*scale,m.m01*scale,m.m02*scale,m.m03*scale+x
+                d.m10,d.m11,d.m12,d.m13=m.m10*scale,m.m11*scale,m.m12*scale,m.m13*scale+y
+                d.m20,d.m21,d.m22,d.m23=m.m20*scale,m.m21*scale,m.m22*scale,m.m23*scale+z
+                g.rearMatrix=d
+                g.shifted=true
+            end
+            cb:DrawMesh(s.mesh,g.rearMatrix,a.rear,v.slot,0)
+        end
+    end
+    return true
+end
 local function drawDetails(a)
     local list=a.detailDraws
     if not list or a.detailFailed then return end
@@ -129,7 +163,7 @@ local function drawDetails(a)
     local cb=a.detailCB
     if cb and not a.cleared then cb:Clear() end
     a.cleared=false
-    for _,group in pairs(a.surfaces) do group.posed=false end
+    for _,group in pairs(a.surfaces) do group.posed=false;group.shifted=false end
     for _,v in ipairs(list) do
         local s=v.surface
         if s then s.ready=false end
@@ -170,6 +204,11 @@ local function drawDetails(a)
             cb:DrawRenderer(v.r,v.depthMaterial,v.slot,0)
         end
     end
+    if not a.noRear then
+        local ok,drawn=pcall(rear,a,cb,list)
+        a.noRear=not (ok and drawn)
+        if not ok or drawn then cb:SetRenderTarget(a.colors,a.private[1]) end
+    end
     for i=1,maxPass do
         if i>1 then cb:SetRenderTarget(a.colors,a.private[1]) end
         cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
@@ -185,6 +224,11 @@ local function drawDetails(a)
     if not a.detailAttached then
         a.cam:AddCommandBuffer(EVENT,cb)
         a.detailAttached=true
+        -- Composite the bright outer boundary last, over the rear layer.
+        if not a.noRear then
+            a.cam:RemoveCommandBuffer(EVENT,a.cb)
+            a.cam:AddCommandBuffer(EVENT,a.cb)
+        end
     end
 end
 -- Static Camera.FireOnPreRender post hooks receive (nil, result, camera).
@@ -260,6 +304,7 @@ local function release()
     ctx=nil
     if a.cb then pcall(function() a.cb:Dispose() end) end
     for _,m in pairs(a.materials) do destroy(m) end
+    destroy(a.rear)
     destroy(a.foldComposite)
     destroy(a.composite)
     for _,t in ipairs(a.targets) do
