@@ -105,6 +105,9 @@ def main():
     assert b'g_stage' not in data and b'stage 0: baska' not in data
     notices = out / "licenses"
     notices.mkdir(exist_ok=True)
+    (notices / "CatLoader.txt").write_text(
+        "Cat Loader — Copyright © 2026 Mister Cat\nGPL-3.0-only\n\n"
+        + (ROOT / "LICENSE").read_text(encoding="utf-8"), encoding="utf-8")
     for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
         shutil.copyfile(ROOT / "third_party" / dependency / "LICENSE", notices / filename)
     report={'target':'aarch64-linux-android24','compiler':subprocess.check_output([str(clang),'--version'],env=env,text=True).splitlines()[0],

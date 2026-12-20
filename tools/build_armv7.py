@@ -109,6 +109,9 @@ def main():
         assert (ROOT / "loader/builtin" / source).read_bytes() + b"\0" in data, source
     notices = out / "licenses"
     notices.mkdir(exist_ok=True)
+    (notices / "CatLoader.txt").write_text(
+        "Cat Loader — Copyright © 2026 Mister Cat\nGPL-3.0-only\n\n"
+        + (ROOT / "LICENSE").read_text(encoding="utf-8"), encoding="utf-8")
     for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
         shutil.copyfile(ROOT / "third_party" / dependency / "LICENSE", notices / filename)
     for name in ("LICENSE", "shadowhook/src/main/cpp/third_party/xdl/LICENSE",
