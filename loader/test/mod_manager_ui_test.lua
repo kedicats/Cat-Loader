@@ -274,8 +274,19 @@ assert(not node('CreditsPage').activeInHierarchy and node('ListPage').activeInHi
 assert(caption('Action1')=='DISABLE','return from Credits lost the selected mod')
 local previous_icon=last_custom
 tap('Action1');assert(state.folder==1 and not state.loaded and caption('Action1')=='ENABLE')
-assert(previous_icon.m_CachedPtr==0 and previous_icon.texture.m_CachedPtr==0,'refresh leaked the old icon')
+assert(previous_icon==row_icon(1).sprite and previous_icon.m_CachedPtr~=0,'toggle replaced the same PNG')
 tap('Action1');assert(state.folder==0 and state.loaded)
+local action=node('Action1')
+local original=action.SetActive
+action.SetActive=function(self)self.SetActive=original;error('transient redraw failure')end
+tap('Action1')
+assert(state.folder==1 and #notices==1 and notices[1]:find('transient redraw failure'))
+table.remove(notices)
+env.on_update(.1)
+assert(state.folder==1 and caption('Action1')=='ENABLE')
+tap('Tab');assert(not node('Page').activeSelf)
+tap('Tab');tap('Row1');tap('Action1')
+assert(state.folder==0 and caption('Action1')=='DISABLE')
 tap('Action3');assert(caption('Action1')=='CONFIRM REMOVE' and not state.pending)
 tap('Action2');assert(caption('Action1')=='DISABLE' and not state.pending)
 tap('Action2')

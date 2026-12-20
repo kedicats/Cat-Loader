@@ -1,4 +1,4 @@
-"""Build the Android 8D or 6B ARMv7 loader and its pinned ARM/Thumb backend."""
+"""Build the Android 8D, 8c2 or 6B ARMv7 loader and its pinned ARM/Thumb backend."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--ndk", required=True, type=Path)
     parser.add_argument("--shadowhook-archive", type=Path)
     parser.add_argument("--jobs", default=4, type=int)
-    parser.add_argument("--game",choices=("6B","8D"),default="8D")
+    parser.add_argument("--game",choices=("6B","8c2","8D"),default="8D")
     args = parser.parse_args()
     toolchain = args.ndk.resolve() / "toolchains/llvm/prebuilt/linux-x86_64/bin"
     clang = toolchain / "armv7a-linux-androideabi24-clang"
@@ -93,6 +93,7 @@ def main():
     backend.unlink(missing_ok=True)
     run(toolchain / "llvm-ar", "rcs", backend, *shadow_objects)
     loader_objects = compile_group("loader", loader_sources, [
+        *(["-DML_GAME_8C2"] if args.game=="8c2" else []),
         *(["-DML_GAME_6B"] if args.game=="6B" else []),
         "-fvisibility=hidden", "-DML_ARMV7_HOOKS", "-DLUA_USE_LINUX",
         "-DMINIZ_NO_ZLIB_APIS", "-DMINIZ_NO_DEFLATE_APIS",

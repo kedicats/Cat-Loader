@@ -13,6 +13,8 @@ static int bootstrap_lua(lua_State *L) {
     lua_pushliteral(L,"0.11.3");lua_setfield(L,-2,"version");
 #ifdef ML_GAME_6B
     lua_pushliteral(L,"6B");
+#elif defined(ML_GAME_8C2)
+    lua_pushliteral(L,"8c2");
 #else
     lua_pushliteral(L,"8D");
 #endif

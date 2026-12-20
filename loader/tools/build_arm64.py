@@ -33,7 +33,7 @@ def symbols(path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--jobs',type=int,default=4)
-    parser.add_argument("--game",choices=("6B","8D"),default="8D")
+    parser.add_argument("--game",choices=("6B","8c2","8D"),default="8D")
     args=parser.parse_args()
     tool=ROOT/'toolchain';prefix=tool/'debian/usr/lib/llvm-19'
     clang=prefix/'bin/clang';linker=prefix/'bin/ld.lld'
@@ -52,6 +52,7 @@ def main():
             '-fno-builtin-sprintf','-fno-builtin-vsprintf',
             '-DLUA_USE_LINUX','-I'+str(tool/'jni'),'-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT.parent),'-I'+str(ROOT.parent/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
     if args.game=="6B":flags.append("-DML_GAME_6B")
+    if args.game=="8c2":flags.append("-DML_GAME_8C2")
     sources=[ROOT/'loader/src/modloader.c',ROOT/'loader/src/diagnostics.c',ROOT.parent/'ukmap_core.c']
     sources += [ROOT.parent/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
     sources += [p for p in sorted(lua.glob('*.c')) if p.name not in ('lua.c','luac.c','onelua.c','ltests.c')]

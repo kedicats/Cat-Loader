@@ -157,6 +157,8 @@ int main(int argc,char **argv) {
     printf("PASS both built-in UI components use no user mod slots; hook success is INFO\n");
 #ifdef ML_GAME_6B
     script("assert(il2cpp.loader_target=='6B')");
+#elif defined(ML_GAME_8C2)
+    script("assert(il2cpp.loader_target=='8c2')");
 #else
     script("assert(il2cpp.loader_target=='8D')");
 #endif

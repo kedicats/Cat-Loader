@@ -172,6 +172,9 @@ local function filth_sprite()
 end
 
 local function show_row_icon(row,entry)
+  if entry and row.icon_entry==entry and row.texture and pointer(row.texture) then
+    row.icon_folder=entry.folder
+  end
   if row.icon_entry~=entry or (entry and row.icon_folder~=entry.folder) then
     clear_icon(row)
     if entry then
@@ -305,7 +308,14 @@ local function change_mod(to)
   local ok,message=fs.change(entry.name,entry.folder,to)
   status=message
   if ok and (entry.folder==0 or to==0 or to==2) then reload_available=true end
-  reload({name=entry.name,folder=ok and to or entry.folder})
+  if ok and entry.folder<2 and to<2 then
+    -- Both states share the Installed list. Keep the existing row and icon
+    -- and reflect the committed change without a second filesystem scan.
+    entry.folder,entry.loaded,entry.pending=to,to==0,nil
+    confirmation=nil
+  else
+    reload({name=entry.name,folder=ok and to or entry.folder})
+  end
 end
 
 local function delete_mod()
@@ -923,7 +933,7 @@ function on_start()
   end
 end
 
-function on_update(dt)
+local function update_menu(dt)
   clock=clock+math.min(dt,.3)
   local imported=poll_import()
   local applied=apply_pending()
@@ -959,6 +969,30 @@ function on_update(dt)
     end
     if poll_keyboard() or imported or applied then render() end
     if not ui.credits_open and not ui.settings_open then load_one_icon() end
+  end
+end
+
+-- A stale Unity element must not disable the manager's Press hook.
+-- Retry only the repaint. Never replay a completed filesystem action.
+local repaint,reported
+local function update_page(dt)
+  if repaint and ui and visible(ui.panel) then render() end
+  repaint=false
+  update_menu(dt)
+end
+function on_update(dt)
+  local ok,why=pcall(update_page,dt)
+  if ok then reported=false;return end
+  pressed=nil
+  if not reported then
+    log('[WARN] Mod manager refresh: '..tostring(why))
+    reported=true
+    repaint=true
+  else
+    repaint=false
+    pcall(destroy)
+    ui=nil
+    next_scan=clock+1
   end
 end
 

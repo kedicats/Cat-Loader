@@ -219,9 +219,9 @@ failed:
 static int load_mod_ex(lua_State *L,const char *name,const unsigned char *source,size_t length) {
     for(int i=0;i<g_nmods;i++)if(!strcmp(name,g_mods[i].name))return 1;
     if(g_nmods>=32){Lx_(ML_WARNING,name,"load","MOD %s: 32-mod limit; skipped",name);return 0;}
-#ifdef ML_GAME_6B
+#if defined(ML_GAME_6B) || defined(ML_GAME_8C2)
     if(!strcasecmp(name,"online")){
-        Lx_(ML_WARNING,name,"load","Online requires game 8D. Skipping on 6B.");
+        Lx_(ML_WARNING,name,"load","Online requires game 8D. Skipping on this target.");
         return 0;
     }
 #endif
