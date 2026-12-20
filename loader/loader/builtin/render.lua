@@ -122,72 +122,6 @@ end
 local function setFoldTint(m,c)
     m:SetColor("_OutlineColor",{r=c.r,g=c.g,b=c.b,a=c.a*.6})
 end
--- Reuse the loaded 8D Master. Its unlit, fog-off variant multiplies
--- _Color by the default white texture. Keep this material private.
-local function initRear(a,sh)
-    local ok,supported=pcall(C.RenderTexture.SupportsStencil,a.targets[1])
-    local stencil=ok and supported==true
-    local m=il2cpp.new(C.Material,sh)
-    a.rear=m
-    m:DisableKeyword("VERTEX_LIGHTING")
-    m:DisableKeyword("_FOG_ON")
-    m:DisableKeyword("_FOG_TRANSPARENT")
-    m:EnableKeyword("_FOG_OFF")
-    m:SetFloat("_VertexColors",0)
-    m:SetFloat("_ZWrite",0)
-    m:SetFloat("_CullMode",0)
-    m:SetColor("_Color",{r=.85,g=.79,b=1,a=1})
-    if stencil then
-        -- Equal to background (0), Keep. Only the private prepass writes 1.
-        m:SetFloat("_Stencil",0)
-        m:SetFloat("_StencilComp",3)
-        m:SetFloat("_StencilOp",0)
-    end
-    a.rearStencil=stencil
-end
-
--- Shear along camera right by a fraction of clip W. The offset stays
--- proportional to screen height across FOV, model scale and distance.
-local function shiftPose(g,m,c,k,scale)
-    local d=g.rearMatrix or {m30=0,m31=0,m32=0,m33=1}
-    local x,y,z=m.m03-c.m03,m.m13-c.m13,m.m23-c.m23
-    local u=k*(c.m02*m.m00+c.m12*m.m10+c.m22*m.m20)
-    local v=k*(c.m02*m.m01+c.m12*m.m11+c.m22*m.m21)
-    local w=k*(c.m02*m.m02+c.m12*m.m12+c.m22*m.m22)
-    local t=k*(c.m02*x+c.m12*y+c.m22*z)
-    d.m00,d.m01,d.m02=m.m00*scale+c.m00*u,m.m01*scale+c.m00*v,m.m02*scale+c.m00*w
-    d.m10,d.m11,d.m12=m.m10*scale+c.m10*u,m.m11*scale+c.m10*v,m.m12*scale+c.m10*w
-    d.m20,d.m21,d.m22=m.m20*scale+c.m20*u,m.m21*scale+c.m20*v,m.m22*scale+c.m20*w
-    d.m03,d.m13,d.m23=c.m03+x*scale+c.m00*t,c.m13+y*scale+c.m10*t,c.m23+z*scale+c.m20*t
-    g.rearMatrix=d
-    g.shifted=true
-end
-local rearAnnounced
-local function rear(a,cb,list)
-    local c=a.cam.cameraToWorldMatrix
-    local p=a.cam.projectionMatrix
-    if not c or not p then return end
-    assert(p.m32~=0 and p.m11~=0,"invalid perspective HUD projection")
-    if not a.rear then initRear(a,list[1].sh) end
-    -- On depth-only targets move the copy behind the model, preserving
-    -- projected size. With stencil the original depth range is unchanged.
-    local scale=a.rearStencil and 1 or 3
-    local k=.062*scale*p.m32/math.abs(p.m11)
-    cb:SetRenderTarget(a.output,a.private[1])
-    for _,v in ipairs(list) do
-        local s=v.surface
-        if s and s.ready then
-            local g=s.group
-            if not g.shifted then shiftPose(g,s.matrix,c,k,scale) end
-            cb:DrawMesh(s.mesh,g.rearMatrix,a.rear,v.slot,0)
-        end
-    end
-    if not rearAnnounced then
-        log("HUD rear recorded: Master / "..(a.rearStencil and "stencil" or "depth"))
-        rearAnnounced=true
-    end
-    return true
-end
 local function drawDetails(a)
     local list=a.detailDraws
     if not list or a.detailFailed then return end
@@ -195,7 +129,7 @@ local function drawDetails(a)
     local cb=a.detailCB
     if cb and not a.cleared then cb:Clear() end
     a.cleared=false
-    for _,group in pairs(a.surfaces) do group.posed=false;group.shifted=false end
+    for _,group in pairs(a.surfaces) do group.posed=false end
     for _,v in ipairs(list) do
         local s=v.surface
         if s then s.ready=false end
@@ -236,17 +170,6 @@ local function drawDetails(a)
             cb:DrawRenderer(v.r,v.depthMaterial,v.slot,0)
         end
     end
-    if not a.retryRear or elapsed>=a.retryRear then
-        local ok,drawn=pcall(rear,a,cb,list)
-        if not ok then
-            if not a.retryRear then log("HUD rear pass: "..tostring(drawn)) end
-            a.retryRear=elapsed+1
-            if a.rearStencil==nil then destroy(a.rear);a.rear=nil end
-        else
-            a.retryRear=nil
-        end
-        if not ok or drawn then cb:SetRenderTarget(a.colors,a.private[1]) end
-    end
     for i=1,maxPass do
         if i>1 then cb:SetRenderTarget(a.colors,a.private[1]) end
         cb:ClearRenderTarget(false,true,{r=0,g=0,b=0,a=0})
@@ -262,9 +185,6 @@ local function drawDetails(a)
     if not a.detailAttached then
         a.cam:AddCommandBuffer(EVENT,cb)
         a.detailAttached=true
-        -- Composite the bright outer boundary last, over the rear layer.
-        a.cam:RemoveCommandBuffer(EVENT,a.cb)
-        a.cam:AddCommandBuffer(EVENT,a.cb)
     end
 end
 -- Static Camera.FireOnPreRender post hooks receive (nil, result, camera).
@@ -340,7 +260,6 @@ local function release()
     ctx=nil
     if a.cb then pcall(function() a.cb:Dispose() end) end
     for _,m in pairs(a.materials) do destroy(m) end
-    destroy(a.rear)
     destroy(a.foldComposite)
     destroy(a.composite)
     for _,t in ipairs(a.targets) do
@@ -383,11 +302,6 @@ maskMaterial=function(a,shader,cull,write)
     m:EnableKeyword("_FOG_ON")
     m:EnableKeyword("ENEMY")
     m:SetFloat("_ZWrite",write and 1 or 0)
-    if write then
-        m:SetFloat("_Stencil",1)
-        m:SetFloat("_StencilComp",8)
-        m:SetFloat("_StencilOp",2)
-    end
     m:SetFloat("_CullMode",cull)
     m:SetFloat("_Outline",1)
     assert(m:IsKeywordEnabled("ENEMY") and m:GetFloat("_Outline")==1 and m:GetFloat("_ZWrite")== (write and 1 or 0),
