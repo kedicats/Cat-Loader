@@ -1,8 +1,10 @@
-/loader/build/
+/build/
+/out/
+/toolchain/
+/validation/*
+!/validation/.gitkeep
 /loader/out/
-/loader/toolchain/
-/loader/validation/*
-!/loader/validation/.gitkeep
+/loader/validation/
 __pycache__/
 *.pyc
 *.apk

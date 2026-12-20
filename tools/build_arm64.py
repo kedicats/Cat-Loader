@@ -48,13 +48,13 @@ def main():
     flags=['--target=aarch64-linux-android24','-nostdinc','-isystem',str(headers)]
     for path in (bionic/'arch-arm64/include',bionic/'include',bionic.parent/'libm/include',bionic/'kernel/uapi',bionic/'kernel/uapi/asm-arm64',bionic/'kernel/android/uapi'):
         flags+=['-isystem',str(path)]
-    flags+=['-ffile-prefix-map='+str(ROOT.parent)+'=.','-fPIC','-O2','-fvisibility=hidden','-mno-outline-atomics','-fno-stack-protector',
+    flags+=['-ffile-prefix-map='+str(ROOT)+'=.','-fPIC','-O2','-fvisibility=hidden','-mno-outline-atomics','-fno-stack-protector',
             '-fno-builtin-sprintf','-fno-builtin-vsprintf',
-            '-DLUA_USE_LINUX','-I'+str(tool/'jni'),'-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT.parent),'-I'+str(ROOT.parent/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
+            '-DLUA_USE_LINUX','-I'+str(tool/'jni'),'-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT),'-I'+str(ROOT/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
     if args.game=="6B":flags.append("-DML_GAME_6B")
     if args.game=="8c2":flags.append("-DML_GAME_8C2")
-    sources=[ROOT/'loader/src/modloader.c',ROOT/'loader/src/diagnostics.c',ROOT.parent/'ukmap_core.c']
-    sources += [ROOT.parent/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
+    sources=[ROOT/'loader/src/modloader.c',ROOT/'loader/src/diagnostics.c',ROOT/'loader/src/ukmap_core.c']
+    sources += [ROOT/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
     sources += [p for p in sorted(lua.glob('*.c')) if p.name not in ('lua.c','luac.c','onelua.c','ltests.c')]
     objects=[]
     def compile_one(source):
@@ -106,7 +106,7 @@ def main():
     notices = out / "licenses"
     notices.mkdir(exist_ok=True)
     for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
-        shutil.copyfile(ROOT.parent / "third_party" / dependency / "LICENSE", notices / filename)
+        shutil.copyfile(ROOT / "third_party" / dependency / "LICENSE", notices / filename)
     report={'target':'aarch64-linux-android24','compiler':subprocess.check_output([str(clang),'--version'],env=env,text=True).splitlines()[0],
             'binary_bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'page_alignment':16384,
             'link_strategy':'Bionic API24 headers, link-only stubs; real Android system libraries at runtime',
@@ -114,7 +114,7 @@ def main():
             'compiled_sources':len(sources),'warnings':warnings,'android_tested':False,
             'game':args.game,
             'source_sha256':{os.path.relpath(p,ROOT):hashlib.sha256(p.read_bytes()).hexdigest()
-                             for p in sorted([*(ROOT/'loader').rglob('*'),*(ROOT.parent.glob('*.inc')),*(ROOT.parent.glob('*.h')),ROOT.parent/'ukmap_core.c'])if p.is_file()}}
+                             for p in sorted((ROOT/'loader').rglob('*'))if p.is_file()}}
     (ROOT/'validation/arm64_build.json').write_text(json.dumps(report,indent=2)+'\n')
     (ROOT/'validation/arm64_build_warnings.txt').write_text(''.join(warnings))
     print(json.dumps({k:report[k]for k in ('target','binary_bytes','sha256','compiled_sources','android_tested','game')},indent=2))

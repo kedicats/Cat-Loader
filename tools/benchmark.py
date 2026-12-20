@@ -8,15 +8,15 @@ source_hashes={str(s.relative_to(ROOT)):hashlib.sha256(s.read_bytes()).hexdigest
                for s in sorted((ROOT/'loader').rglob('*'))if s.is_file()}
 p=argparse.ArgumentParser();p.add_argument('--quick',action='store_true');a=p.parse_args()
 build=ROOT/'build/bench';build.mkdir(parents=True,exist_ok=True)
-lua=ROOT.parent/'third_party/lua-5.5.0/src'
-flags=['gcc','-std=gnu11','-O2','-DNDEBUG','-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT.parent),'-I'+str(ROOT.parent/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
+lua=ROOT/'third_party/lua-5.5.0/src'
+flags=['gcc','-std=gnu11','-O2','-DNDEBUG','-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT),'-I'+str(ROOT/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
 # Keep assertions active: callback work and verification must never compile away.
 flags.remove('-DNDEBUG')
 sources=[s for s in sorted(lua.glob('*.c'))if s.name not in('lua.c','luac.c','onelua.c','ltests.c')]
 def compile_one(src):
  obj=build/(src.stem+'.o');subprocess.run(flags+['-c',str(src),'-o',str(obj)],check=True,capture_output=True);return str(obj)
 objects=list(ThreadPoolExecutor(max_workers=3).map(compile_one,sources))
-extra=[str(ROOT/'loader/src/diagnostics.c'),str(ROOT.parent/'ukmap_core.c')]+[str(ROOT.parent/'third_party/miniz'/s)for s in('miniz.c','miniz_zip.c','miniz_tinfl.c')]
+extra=[str(ROOT/'loader/src/diagnostics.c'),str(ROOT/'loader/src/ukmap_core.c')]+[str(ROOT/'third_party/miniz'/s)for s in('miniz.c','miniz_zip.c','miniz_tinfl.c')]
 bins={}
 for label,defines in [('uncached',['-DML_LOOKUP_CACHE_DISABLED=1','-DML_LOG_BATCH_DISABLED=1']),('cached',[])]:
  binary=build/label

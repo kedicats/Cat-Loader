@@ -61,12 +61,12 @@ def main():
         *(path for path in (shadow / "common").glob("*.c") if path != trampo), trampoline_source,
         *(shadow / "third_party").glob("*/*.c"),
     ]
-    lua = ROOT.parent / "third_party/lua-5.5.0/src"
-    miniz = ROOT.parent / "third_party/miniz"
+    lua = ROOT / "third_party/lua-5.5.0/src"
+    miniz = ROOT / "third_party/miniz"
     src = ROOT / "loader/src"
     loader_sources = [
         src / "modloader.c", src / "diagnostics.c", src / "hook_armv7.S", src / "shadowhook_direct.c",
-        ROOT.parent / "ukmap_core.c",
+        src / "ukmap_core.c",
         *(miniz / name for name in ("miniz.c", "miniz_zip.c", "miniz_tinfl.c")),
         *(path for path in lua.glob("*.c") if path.stem not in ("lua", "luac", "onelua", "ltests")),
     ]
@@ -80,7 +80,7 @@ def main():
         def compile_one(source):
             name = sha256(str(source).encode()).hexdigest()[:10] + "-" + source.stem + ".o"
             obj = directory / name
-            run(clang, "-c", f"-ffile-prefix-map={ROOT.parent}=.", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", *flags, source, "-o", obj)
+            run(clang, "-c", f"-ffile-prefix-map={ROOT}=.", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", *flags, source, "-o", obj)
             return obj
 
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -97,7 +97,7 @@ def main():
         *(["-DML_GAME_6B"] if args.game=="6B" else []),
         "-fvisibility=hidden", "-DML_ARMV7_HOOKS", "-DLUA_USE_LINUX",
         "-DMINIZ_NO_ZLIB_APIS", "-DMINIZ_NO_DEFLATE_APIS",
-        "-I" + str(src), "-I" + str(ROOT.parent), "-I" + str(lua), "-I" + str(miniz),
+        "-I" + str(src), "-I" + str(ROOT), "-I" + str(lua), "-I" + str(miniz),
         "-I" + str(shadow / "include"),
     ])
     target = out / "libmodloader.so"
@@ -110,7 +110,7 @@ def main():
     notices = out / "licenses"
     notices.mkdir(exist_ok=True)
     for dependency, filename in (("lua-5.5.0", "Lua.txt"), ("miniz", "miniz.txt")):
-        shutil.copyfile(ROOT.parent / "third_party" / dependency / "LICENSE", notices / filename)
+        shutil.copyfile(ROOT / "third_party" / dependency / "LICENSE", notices / filename)
     for name in ("LICENSE", "shadowhook/src/main/cpp/third_party/xdl/LICENSE",
                  "shadowhook/src/main/cpp/third_party/lss/LICENSE"):
         dest = out / "licenses" / ("ShadowHook.txt" if name == "LICENSE" else Path(name).parent.name + ".txt")

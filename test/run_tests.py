@@ -18,7 +18,6 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def sources_hashes():
     paths=[p for p in (ROOT/'loader').rglob('*')if p.is_file()]
-    paths += [*(ROOT.parent.glob('*.inc')),*(ROOT.parent.glob('*.h')),ROOT.parent/'ukmap_core.c']
     return {os.path.relpath(p,ROOT):hashlib.sha256(p.read_bytes()).hexdigest()for p in sorted(set(paths))}
 
 
@@ -44,7 +43,7 @@ def manager_fixtures(folder):
         'Other.zip':[('other/main.lua','return true')],
     }
     for example in ('loader_info', 'session_timer'):
-        main=ROOT.parent/'examples'/example/'main.lua'
+        main=ROOT/'examples'/example/'main.lua'
         fixtures[example+'.zip']=[(example+'/main.lua',main.read_bytes())]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore',message='Duplicate name:')
@@ -59,10 +58,10 @@ def manager_fixtures(folder):
 
 def main():
     validation=ROOT/'validation';validation.mkdir(exist_ok=True)
-    start=sources_hashes();lua=ROOT.parent/'third_party/lua-5.5.0/src';build=ROOT/'build/host';build.mkdir(parents=True,exist_ok=True)
+    start=sources_hashes();lua=ROOT/'third_party/lua-5.5.0/src';build=ROOT/'build/host';build.mkdir(parents=True,exist_ok=True)
     flags=['gcc','-std=gnu11','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',
            '-Wall','-Wno-unused-function','-Wno-unused-variable','-Wno-unused-parameter',
-           '-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT.parent),'-I'+str(ROOT.parent/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
+           '-I'+str(lua),'-I'+str(ROOT/'loader/src'),'-I'+str(ROOT),'-I'+str(ROOT/'third_party/miniz'),'-DMINIZ_NO_ZLIB_APIS','-DMINIZ_NO_DEFLATE_APIS']
     lua_sources=[p for p in sorted(lua.glob('*.c'))if p.name not in ('lua.c','luac.c','onelua.c','ltests.c')]
     def compile_lua(source):
         target=build/(source.stem+'.o')
@@ -76,7 +75,7 @@ def main():
     objects=list(ThreadPoolExecutor(max_workers=4).map(compile_lua,lua_sources))
     lua_binary=build/'lua_host'
     subprocess.run(flags+[str(lua/'lua.c')]+objects+['-lm','-ldl','-o',str(lua_binary)],cwd=ROOT,check=True)
-    common=[ROOT.parent/'ukmap_core.c']+[ROOT.parent/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
+    common=[ROOT/'loader/src/ukmap_core.c']+[ROOT/'third_party/miniz'/name for name in ['miniz.c','miniz_zip.c','miniz_tinfl.c']]
     # Compile shared C dependencies once per suite, including header changes.
     for src in common:
         target=build/(src.stem+'.o')
