@@ -1,10 +1,14 @@
-/* Unity 2021 GLES3. Both events execute in order on the render thread.
- * The first borrows the mask attachments until the second event only.
- * No Unity pointers cross threads. No readback or persistent framebuffer. */
+/* 6B GLES3: sample the actual HUD camera output at AfterEverything.
+ * Keep the copy on the GPU. No managed pointers cross threads. */
 #ifdef __ANDROID__
 #define H6_GL(X) \
  X(void,GetIntegerv,int,int*) X(void,GetBooleanv,int,unsigned char*) \
- X(void,GetFramebufferAttachmentParameteriv,int,int,int,int*) \
+ X(void,GenTextures,int,unsigned*) X(void,DeleteTextures,int,const unsigned*) \
+ X(void,TexStorage2D,unsigned,int,unsigned,int,int) X(void,TexParameteri,unsigned,unsigned,int) \
+ X(void,GenFramebuffers,int,unsigned*) X(void,DeleteFramebuffers,int,const unsigned*) \
+ X(void,BindFramebuffer,unsigned,unsigned) X(unsigned,CheckFramebufferStatus,unsigned) \
+ X(void,FramebufferTexture2D,unsigned,unsigned,unsigned,unsigned,int) \
+ X(void,BlitFramebuffer,int,int,int,int,int,int,int,int,unsigned,unsigned) \
  X(unsigned,CreateShader,unsigned) X(void,ShaderSource,unsigned,int,const char**,const int*) \
  X(void,CompileShader,unsigned) X(void,GetShaderiv,unsigned,int,int*) X(void,DeleteShader,unsigned) \
  X(unsigned,CreateProgram,void) X(void,AttachShader,unsigned,unsigned) X(void,LinkProgram,unsigned) \
@@ -41,7 +45,7 @@ static unsigned h6_program(void) {
         "for(int i=0;i<2;i++){ivec2 d=ivec2(i,1-i),a=max(p-d,ivec2(0)),b=min(p+d,lim);"
         "vec4 l=texelFetch(maskTex,a,0),r=texelFetch(maskTex,b,0);"
         "if(min(l.a,r.a)<.1)edge=1.;"
-        "if(length(r.rgb-m.rgb)>.29)edge=max(edge,.86);"
+        "if(!hasDepth && length(r.rgb-m.rgb)>.45)edge=max(edge,.7);"
         "if(hasDepth){float u=texelFetch(depthTex,a,0).r,v=texelFetch(depthTex,b,0).r;"
         "float bend=abs(u+v-2.*z)/max(.0002,min(z,1.-z));"
         "edge=max(edge,smoothstep(.003,.025,bend));}}"
@@ -63,50 +67,84 @@ static unsigned h6_program(void) {
 fail:
     h6DeleteProgram(program);return 0;
 }
-static int h6_texture(int attachment){
-    int type=0,id=0;
-    h6GetFramebufferAttachmentParameteriv(0x8CA9,attachment,0x8CD0,&type);
-    if(type==0x1702)h6GetFramebufferAttachmentParameteriv(0x8CA9,attachment,0x8CD1,&id);
-    return id;
-}
+static int h6_status;
+#define H6_STATUS(n) __atomic_store_n(&h6_status,n,__ATOMIC_RELAXED)
 static void h6_event(int event,void *unused){
     (void)unused;
     static void *context;
-    static unsigned program;
-    static int mask,depth,viewport[4],failed;
+    static unsigned program,copy,images[2];
+    static int maskLoc,depthLoc,hasLoc;
+    static int size,format,failed;
     void *current=h6Context();
-    if(!current)return;
-    if(context!=current){context=current;program=0;mask=0;failed=0;}
-    if(failed)return;
-    int fbo=0;
-    h6GetIntegerv(0x8CA6,&fbo);
-    if(!fbo){mask=0;return;}
-    if(event==1){
-        mask=h6_texture(0x8CE0);depth=h6_texture(0x8D00);
-        h6GetIntegerv(0x0BA2,viewport);
+    if(!current){H6_STATUS(-1);return;}
+    if(context!=current){context=current;program=copy=0;size=failed=0;}
+    // Unity dispatches event zero on the graphics thread when the mod
+    // unloads or its HUD camera is replaced, not on short weapon swaps.
+    if(event==0){
+        if(copy){h6DeleteFramebuffers(1,&copy);h6DeleteTextures(2,images);}
+        if(program)h6DeleteProgram(program);
+        program=copy=0;size=failed=0;H6_STATUS(0);
         return;
     }
-    int source=mask;mask=0;
-    if(event!=2||!source||h6_texture(0x8CE0)==source)return;
-    int vp[4];h6GetIntegerv(0x0BA2,vp);
-    if(vp[0]||vp[1]||memcmp(vp,viewport,sizeof vp))return;
-    if(!program && !(program=h6_program())){failed=1;return;}
+    if(failed)return;
+    int fbo=0,read=0,vp[4],bits=0,stencil=0;
+    h6GetIntegerv(0x8CA6,&fbo);
+    if(!fbo){H6_STATUS(-2);return;}
+    int w=event>>16,h=event&65535;
+    if(w<=0||h<=0||w>8192||h>8192)return;
+    h6GetIntegerv(0x0BA2,vp);
+    if(vp[0]||vp[1]||vp[2]!=w||vp[3]!=h){H6_STATUS(-3);return;}
+    if(!program){
+        program=h6_program();
+        if(!program){failed=1;H6_STATUS(-4);return;}
+        maskLoc=h6GetUniformLocation(program,"maskTex");
+        depthLoc=h6GetUniformLocation(program,"depthTex");
+        hasLoc=h6GetUniformLocation(program,"hasDepth");
+    }
+    h6GetIntegerv(0x8CAA,&read);
+    h6GetIntegerv(0x0D56,&bits);h6GetIntegerv(0x0D57,&stencil);
+    // Match the source depth format exactly, including packed stencil.
+    int depth=bits==24?(stencil?0x88F0:0x81A6):bits==16?0x81A5:
+              bits==32?(stencil?0x8CAD:0x8CAC):0;
     int old,active,tex[2],sampler[2];
     unsigned char write[4],enabled[6];
     const int cap[]={0x0B71,0x0B90,0x0BE2,0x0B44,0x0C11,0x8C89};
     h6GetIntegerv(0x8B8D,&old);h6GetIntegerv(0x84E0,&active);
     h6GetBooleanv(0x0C23,write);
     for(int i=0;i<6;i++){enabled[i]=h6IsEnabled(cap[i]);if(enabled[i])h6Disable(cap[i]);}
-    h6ColorMask(1,1,1,1);
-    h6UseProgram(program);
+
     for(int i=0;i<2;i++){
         h6ActiveTexture(0x84C0+i);h6GetIntegerv(0x8069,&tex[i]);h6GetIntegerv(0x8919,&sampler[i]);
-        h6BindSampler(i,0);h6BindTexture(0x0DE1,i&&depth?depth:source);
+        h6BindSampler(i,0);
     }
-    h6Uniform1i(h6GetUniformLocation(program,"maskTex"),0);
-    h6Uniform1i(h6GetUniformLocation(program,"depthTex"),1);
-    h6Uniform1i(h6GetUniformLocation(program,"hasDepth"),depth!=0);
+    // Resolve multisampling and renderbuffer-backed depth with a single blit.
+    if(size!=event||format!=depth){
+        if(copy){h6DeleteFramebuffers(1,&copy);h6DeleteTextures(2,images);}
+        h6GenFramebuffers(1,&copy);h6GenTextures(2,images);
+        h6BindFramebuffer(0x8CA9,copy);
+        for(int i=0;i<(depth?2:1);i++){
+            h6BindTexture(0x0DE1,images[i]);
+            h6TexStorage2D(0x0DE1,1,i?depth:0x8058,w,h);
+            h6TexParameteri(0x0DE1,0x2801,0x2600);h6TexParameteri(0x0DE1,0x2800,0x2600);
+            h6FramebufferTexture2D(0x8CA9,i?0x8D00:0x8CE0,0x0DE1,images[i],0);
+        }
+        size=event;format=depth;
+    }else h6BindFramebuffer(0x8CA9,copy);
+    if(!copy||h6CheckFramebufferStatus(0x8CA9)!=0x8CD5){
+        H6_STATUS(-5);h6BindFramebuffer(0x8CA9,fbo);goto restore;
+    }
+    h6BindFramebuffer(0x8CA8,fbo);
+    h6BlitFramebuffer(0,0,w,h,0,0,w,h,0x4000|(depth?0x0100:0),0x2600);
+    h6BindFramebuffer(0x8CA8,read);h6BindFramebuffer(0x8CA9,fbo);
+    h6ColorMask(1,1,1,1);h6UseProgram(program);
+    h6BindTexture(0x0DE1,images[depth?1:0]);
+    h6ActiveTexture(0x84C0);h6BindTexture(0x0DE1,images[0]);
+    h6Uniform1i(maskLoc,0);
+    h6Uniform1i(depthLoc,1);
+    h6Uniform1i(hasLoc,depth!=0);
     h6DrawArrays(4,0,3);
+    H6_STATUS(depth?2:1);
+restore:
     for(int i=0;i<2;i++){
         h6ActiveTexture(0x84C0+i);h6BindTexture(0x0DE1,tex[i]);h6BindSampler(i,sampler[i]);
     }

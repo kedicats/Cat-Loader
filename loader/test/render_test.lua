@@ -435,29 +435,34 @@ group={legacyPart}
 go.activeInHierarchy=true
 p.hudTex=tex(720,360)
 p.outlinePx=nil
-local callbacks,rendered=0,0
+local callbacks,released,rebound,stageCode=0,0,0,-2
+function _hud6_report()return stageCode end
+C["UnityEngine.Graphics"]={ExecuteCommandBuffer=function(cb)
+ assert(cb.release);released=released+1
+end}
 function il2cpp.new(k,...)
  if k~="Rendering.CommandBuffer" then return oldNew(k,...) end
  local cb=commandBuffer()
- function cb:SetRenderTarget(t)self.target=t.ref end
- function cb:ClearRenderTarget(d,c,col)assert(d and c and col.a==0 and self.target.depth==24)end
- function cb:DrawRenderer(part,m,i,j)
-  assert(part==legacyPart and i==0 and j==0 and m.shader==legacy and m~=legacyMat)
-  rendered=rendered+1
- end
+ function cb:SetRenderTarget(rt)assert(rt.ref==p.hudTex);rebound=rebound+1 end
  function cb:IssuePluginEventAndData(addr,stage,data)
-  assert(addr==1234 and data==0 and stage==callbacks%2+1)
-  assert((stage==2)==(self.target==p.hudTex))
-  callbacks=callbacks+1;self.blit=stage==2
+  assert(addr==1234 and data==0)
+  if stage==0 then self.release=true;return end
+  assert(stage==(720<<16|360))
+  callbacks=callbacks+1;self.blit=true
  end
  return cb
 end
 dofile('loader/builtin/render.lua')
 events={{8,image},{8,legacyMat,"@primary",image}}
 for i=1,30 do on_update(.016) end
-assert(camera.buffer and callbacks==2 and rendered==1,logs[#logs])
+assert(camera.buffer and callbacks==1 and released==0,logs[#logs])
 legacyPart.enabled=false;on_update(.016);assert(not camera.buffer)
-legacyPart.enabled=true;on_update(.016);assert(camera.buffer and rendered==2)
+legacyPart.enabled=true;on_update(.016);assert(camera.buffer and callbacks==1)
+for i=1,12 do on_update(.11) end
+assert(rebound==1 and callbacks==2 and camera.buffer)
+stageCode=2
+for i=1,24 do on_update(.11) end
+assert(rebound==1 and callbacks==2 and logs[#logs]:find("color + depth",1,true))
 dead=true;on_update(.2);assert(not camera.buffer)
-on_shutdown();assert(cbCount==0 and created==destroyed)
-print("PASS 6B mask selection, event order, reuse, hide and unload")
+on_shutdown();assert(cbCount==0 and created==destroyed and released==1)
+print("PASS 6B HUD selection, target recovery, reuse, hide and unload")

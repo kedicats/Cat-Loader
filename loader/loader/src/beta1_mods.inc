@@ -152,6 +152,11 @@ static void env_callback(lua_State *L,int environment,const char *name) {
     lua_pushstring(L,name);lua_rawget(L,environment); /* never inherit another mod's global callback */
 }
 static int l_live_console(lua_State *L);
+#if defined(ML_GAME_6B) && defined(__ANDROID__)
+static int hud6_report(lua_State *L){
+    lua_pushinteger(L,__atomic_load_n(&h6_status,__ATOMIC_RELAXED));return 1;
+}
+#endif
 static int load_script(lua_State *L,Mod *destination,const char *name,const unsigned char *source,size_t length,int builtin) {
     char path[900],directory[800];int top=lua_gettop(L);
     snprintf(path,sizeof path,"%s/mods/%s/main.lua",g_dir,name);
@@ -183,6 +188,7 @@ static int load_script(lua_State *L,Mod *destination,const char *name,const unsi
         if(h6_init()){
             lua_pushinteger(L,(lua_Integer)(intptr_t)h6_event);
             lua_setfield(L,environment,"_hud6_event");
+            lua_pushcfunction(L,hud6_report);lua_setfield(L,environment,"_hud6_report");
         }
 #endif
         lua_pushcfunction(L,render_take);lua_setfield(L,environment,"_take_render_events");

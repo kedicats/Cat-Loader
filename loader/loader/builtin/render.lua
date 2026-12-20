@@ -259,6 +259,13 @@ local function release()
     if not a then return end
     detach()
     ctx=nil
+    if legacy and a.cb then
+        pcall(function()
+            a.cb:Clear()
+            a.cb:IssuePluginEventAndData(_hud6_event,0,0)
+            C.Graphics.ExecuteCommandBuffer(a.cb)
+        end)
+    end
     if a.cb then pcall(function() a.cb:Dispose() end) end
     for _,m in pairs(a.materials) do destroy(m) end
     destroy(a.foldComposite)
@@ -524,8 +531,7 @@ local function gather(r,draws,parts,seen)
                 local shown=visible(r,go)
                 watched[rid]={r=r,go=go,shown=shown}
                 if not shown then return end
-                draws[#draws+1]={r=r,sh=sh,slot=i-1}
-                parts[#parts+1]=rid.."/"..i.."/"..id(sh)
+                draws[#draws+1]=r
             elseif not legacy and eligible(sh) and sh.isSupported and selected(m,r,rid,i-1) then
                 local mobile=sh.name=="Mobile/VertexLit"
                 if mobile then
@@ -572,43 +578,34 @@ local function discover(cam)
     untilDiscovery=elapsed+3
 end
 -- 6B renders weapons into a separate texture after the world outline.
--- Reuse animated renderers, never replace the live material or HUD depth.
-local function record6(a,draws,signature)
-    if a.attached and signature==a.signature then return end
-    detach()
-    local cb=a.cb
-    if not cb then
-        local rt=il2cpp.new(C.RenderTexture,a.width,a.height,24)
-        a.targets[1]=rt
-        rt.filterMode=0
-        assert(rt:Create(),"6B mask unavailable")
-        local rti=C["Rendering.RenderTargetIdentifier"]
-        a.mask=rti.op_Implicit(rt)
-        a.output=rti.op_Implicit(a.main)
-        cb=il2cpp.new(C["Rendering.CommandBuffer"])
-        a.cb=cb
-    end
-    cb:Clear()
-    cb:SetRenderTarget(a.mask)
-    cb:ClearRenderTarget(true,true,{r=0,g=0,b=0,a=0})
-    for i,v in ipairs(draws) do
-        local index=(i-1)%7+1
-        local m=a.materials[index]
-        if not m then
-            local sh=C.Shader.Find("psx/unlit/unlit")
-            if not alive(sh) then sh=v.sh end
-            m=il2cpp.new(C.Material,sh)
-            a.materials[index]=m
-            m:SetColor("_Color",{r=index&1,g=(index>>1)&1,b=(index>>2)&1,a=1})
+-- Read the finished HUD directly. Some drivers leave another target
+-- bound after image effects, so explicitly select hudTex on a mismatch.
+local stages6={[0]="waiting for render thread",[1]="color",[2]="color + depth",
+    [-1]="no EGL context",[-2]="no offscreen target",[-3]="viewport mismatch",
+    [-4]="shader unavailable",[-5]="incomplete framebuffer"}
+local function record6(a,draws)
+    if a.attached then
+        if not _hud6_report or elapsed<a.check then return end
+        local code=_hud6_report()
+        a.check=elapsed+2
+        if code~=a.last then
+            a.last=code
+            log("6B HUD render: "..(stages6[code] or tostring(code)).." "..a.width.."x"..a.height)
         end
-        cb:DrawRenderer(v.r,m,v.slot,0)
+        if a.rebound or (code~=-2 and code~=-3) then return end
+        detach()
+        a.rebound=true
+        a.cb:Clear()
+        a.cb:SetRenderTarget(C["Rendering.RenderTargetIdentifier"].op_Implicit(a.main))
+        a.cb:IssuePluginEventAndData(_hud6_event,(a.width<<16)|a.height,0)
     end
-    cb:IssuePluginEventAndData(_hud6_event,1,0)
-    cb:SetRenderTarget(a.output)
-    cb:IssuePluginEventAndData(_hud6_event,2,0)
-    a.cam:AddCommandBuffer(EVENT,cb)
-    a.attached=true;a.signature=signature
-    if not announced then log("6B HUD mask attached, slots="..#draws);announced=true end
+    if not a.cb then
+        a.cb=il2cpp.new(C["Rendering.CommandBuffer"])
+        a.cb:IssuePluginEventAndData(_hud6_event,(a.width<<16)|a.height,0)
+    end
+    a.cam:AddCommandBuffer(EVENT,a.cb)
+    a.attached=true;a.check=elapsed+1
+    if not announced then log("6B HUD camera pass, slots="..#draws);announced=true end
 end
 local function sample(swapped)
     local owners={}
@@ -698,8 +695,7 @@ local function sample(swapped)
     end
     ctx.used=elapsed
     if legacy then
-        table.sort(parts)
-        record6(ctx,draws,table.concat(parts,","))
+        record6(ctx,draws)
         return
     end
     local source=post.outlineMat
