@@ -57,7 +57,7 @@ il2cpp={class=function(n)return C[n] or (n:gsub("^UnityEngine%.",""))end,
  find_objects=function(n)assert(n=="PostProcessV2_Handler");return {p}end,
  find_object=function(n)if n=="FistControl" then return detached end end,
  array=function(k,v)assert(k==identifier and #v==2);return v end}
-local unlit=object{name="Unlit/Color",isSupported=true}
+local stencil,failRear=true,false
 local shadows=0
 local function commandBuffer()
  cbCount=cbCount+1
@@ -293,17 +293,24 @@ function il2cpp.new(c,...)
  local x=oldNew(c,...)
  if c=="Rendering.CommandBuffer" then
   function x:DrawMesh(mesh,matrix,mask,slot,pass)
-   if mask.shader==unlit then
-    assert(self.shadowTarget and self.occluder==mesh.pose and slot<2 and pass==0)
-    assert(mask._Color.b==1 and mask._Color.g<mask._Color.r)
+   if self.shadowTarget then
+    if failRear then error("simulated rear draw failure") end
+    assert(mask.shader==sh and self.occluder==mesh.pose and slot<2 and pass==0)
+    assert(mask._Color.b==1 and mask._Color.g<mask._Color.r and mask._VertexColors==0)
+    assert(mask._ZWrite==0 and mask._FOG_OFF and not mask.VERTEX_LIGHTING)
+    assert(not stencil or (mask._Stencil==0 and mask._StencilComp==3 and mask._StencilOp==0))
     local src=r.transform.localToWorldMatrix
-    assert(matrix.m00==16 and matrix.m03==src.m03*16-15*camera.cameraToWorldMatrix.m03)
-    assert(math.abs(matrix.m23-16*(src.m23+.052))<.00001)
+    local scale=stencil and 1 or 3
+    local z=src.m03-camera.cameraToWorldMatrix.m03
+    local dy=math.abs(camera.projectionMatrix.m11)
+    assert(matrix.m00==scale and matrix.m03==camera.cameraToWorldMatrix.m03+scale*z)
+    assert(math.abs((matrix.m23/scale-src.m23)*dy/z-.062)<.00001)
+    assert(math.abs(matrix.m20/scale*dy-.062)<.00001)
     shadows=shadows+1
     return
    end
    assert(matrix==r.transform.localToWorldMatrix and mesh.pose==poses and mask.ENEMY and pass==0)
-   if mask._ZWrite==1 then assert(self.private and slot<=1);self.occluder=mesh.pose;return end
+   if mask._ZWrite==1 then assert(self.private and slot<=1 and mask._Stencil==1 and mask._StencilOp==2);self.occluder=mesh.pose;return end
    assert(slot<=7 and self.occluder==mesh.pose and mask._ZWrite==0)
    assert(matrix.m03==renderFrame)
    assert(math.abs(mesh.y*matrix.m11-.375)<1e-6 and math.abs(mesh.z*matrix.m22+.25)<1e-6,
@@ -441,17 +448,30 @@ on_shutdown();assert(cbCount==0 and created==destroyed)
 print("PASS 60 bakes for 60 dual-slot frames")
 
 -- Camera right points along world Z. Both slots must follow camera movement.
-C["UnityEngine.Shader"].Find=function(n)if n=="Unlit/Color" then return unlit end;return sh end
-camera.cameraToWorldMatrix={m00=0,m10=0,m20=1,m03=0,m13=0,m23=0}
+C["UnityEngine.Shader"].Find=function(n)assert(n=="ULTRAKILL/Master");return sh end
+local rt={SupportsStencil=function(t)assert(t.depth==24);return stencil end}
+C["UnityEngine.RenderTexture"]=rt
+local make=il2cpp.new
+function il2cpp.new(k,...)return make(k==rt and "RenderTexture" or k,...)end
+camera.cameraToWorldMatrix={m00=0,m10=0,m20=1,m02=-1,m12=0,m22=0,m03=0,m13=0,m23=0}
+camera.projectionMatrix={m32=-1,m11=1}
 local m=r.transform.localToWorldMatrix
 m.m00,m.m01,m.m02,m.m10,m.m12,m.m13,m.m20,m.m21,m.m23=1,0,0,0,0,0,0,0,2
-before=bakes
-dofile("loader/builtin/render.lua")
-events={{8,image},{8,mat,"@primary",image}}
-for i=1,10 do
- camera.cameraToWorldMatrix.m03=i
+for _,supported in ipairs({true,false}) do
+ stencil=supported
+ shadows=0;before=bakes
+ dofile("loader/builtin/render.lua")
+ events={{8,image},{8,mat,"@primary",image}}
+ failRear=true
  on_update(.016);preRender(nil,nil,camera)
- assert(shadows==2*i and bakes-before==i and #detail.passes==3,logs[#logs])
+ assert(shadows==0 and camera.buffer and #detail.passes==3 and logs[#logs]:match("simulated rear"))
+ failRear=false
+ for i=1,10 do
+  camera.cameraToWorldMatrix.m03=renderFrame-i
+  camera.projectionMatrix.m11=1+i/10
+  on_update(i==1 and 1.1 or .016);preRender(nil,nil,camera)
+  assert(shadows==2*i and bakes-before==i+1 and #detail.passes==3,logs[#logs])
+ end
+ on_shutdown();assert(cbCount==0 and created==destroyed)
 end
-on_shutdown();assert(cbCount==0 and created==destroyed)
-print("PASS rear silhouette, private depth, dual-slot pose reuse and cleanup")
+print("PASS rear stencil and depth paths, retry, FOV, dual-slot reuse and cleanup")
