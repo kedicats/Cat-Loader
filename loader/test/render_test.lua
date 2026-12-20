@@ -422,3 +422,42 @@ for i=1,60 do on_update(.016);preRender(nil,nil,camera) end
 assert(bakes-before==60 and detail and #detail.passes==3,logs[#logs])
 on_shutdown();assert(cbCount==0 and created==destroyed)
 print("PASS 60 bakes for 60 dual-slot frames")
+
+-- Unity 2021 provides single-target command buffers and native plugin events.
+il2cpp.loader_target="6B"
+_hud6_event=1234
+local oldFind=C["UnityEngine.Shader"].Find
+local legacy=object{name="psx/unlit/unlit"}
+C["UnityEngine.Shader"].Find=function(n)assert(n==legacy.name);return legacy end
+local legacyMat=object{mainTexture=image,shader=legacy}
+local legacyPart=object{gameObject=go,enabled=true,sharedMaterials={legacyMat}}
+group={legacyPart}
+go.activeInHierarchy=true
+p.hudTex=tex(720,360)
+p.outlinePx=nil
+local callbacks,rendered=0,0
+function il2cpp.new(k,...)
+ if k~="Rendering.CommandBuffer" then return oldNew(k,...) end
+ local cb=commandBuffer()
+ function cb:SetRenderTarget(t)self.target=t.ref end
+ function cb:ClearRenderTarget(d,c,col)assert(d and c and col.a==0 and self.target.depth==24)end
+ function cb:DrawRenderer(part,m,i,j)
+  assert(part==legacyPart and i==0 and j==0 and m.shader==legacy and m~=legacyMat)
+  rendered=rendered+1
+ end
+ function cb:IssuePluginEventAndData(addr,stage,data)
+  assert(addr==1234 and data==0 and stage==callbacks%2+1)
+  assert((stage==2)==(self.target==p.hudTex))
+  callbacks=callbacks+1;self.blit=stage==2
+ end
+ return cb
+end
+dofile('loader/builtin/render.lua')
+events={{8,image},{8,legacyMat,"@primary",image}}
+for i=1,30 do on_update(.016) end
+assert(camera.buffer and callbacks==2 and rendered==1,logs[#logs])
+legacyPart.enabled=false;on_update(.016);assert(not camera.buffer)
+legacyPart.enabled=true;on_update(.016);assert(camera.buffer and rendered==2)
+dead=true;on_update(.2);assert(not camera.buffer)
+on_shutdown();assert(cbCount==0 and created==destroyed)
+print("PASS 6B mask selection, event order, reuse, hide and unload")

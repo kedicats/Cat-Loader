@@ -6,6 +6,7 @@ local C = setmetatable({}, {__index=function(t,n)
     rawset(t,n,k)
     return k
 end})
+local legacy=il2cpp.loader_target=="6B"
 local EVENT=20 -- CameraEvent.AfterEverything, before the virtual camera
 local textures,explicit,blocks={},{},{}
 local scratchBlock
@@ -414,6 +415,7 @@ end
 -- private mask needs Master. Never assign it to the original material.
 local master
 local function eligible(sh)
+    if legacy then return alive(sh) and (sh.name:sub(1,4)=="psx/" or sh.name=="Mobile/VertexLit") end
     return alive(sh) and (sh.name=="ULTRAKILL/Master" or sh.name=="Mobile/VertexLit")
 end
 local function consume(events)
@@ -422,7 +424,7 @@ local function consume(events)
     if not outlineId then outlineId=C.Shader.PropertyToID("_Outline") end
     for _,e in ipairs(events) do
         local owner,obj,key,v=e[1],e[2],e[3],e[4]
-        if key=="@block" and alive(obj) then
+        if key=="@block" and not legacy and alive(obj) then
             local rid=id(obj)
             if obj.gameObject.layer==13 then
                 local was=blocks[rid]
@@ -518,7 +520,13 @@ local function gather(r,draws,parts,seen)
     for i,m in pairs(materials) do
         if alive(m) then
             local sh=m.shader
-            if eligible(sh) and sh.isSupported and selected(m,r,rid,i-1) then
+            if legacy and eligible(sh) and selected(m,r,rid,i-1) then
+                local shown=visible(r,go)
+                watched[rid]={r=r,go=go,shown=shown}
+                if not shown then return end
+                draws[#draws+1]={r=r,sh=sh,slot=i-1}
+                parts[#parts+1]=rid.."/"..i.."/"..id(sh)
+            elseif not legacy and eligible(sh) and sh.isSupported and selected(m,r,rid,i-1) then
                 local mobile=sh.name=="Mobile/VertexLit"
                 if mobile then
                     if not alive(master) then master=C.Shader.Find("ULTRAKILL/Master") end
@@ -563,6 +571,45 @@ local function discover(cam)
     end
     untilDiscovery=elapsed+3
 end
+-- 6B renders weapons into a separate texture after the world outline.
+-- Reuse animated renderers, never replace the live material or HUD depth.
+local function record6(a,draws,signature)
+    if a.attached and signature==a.signature then return end
+    detach()
+    local cb=a.cb
+    if not cb then
+        local rt=il2cpp.new(C.RenderTexture,a.width,a.height,24)
+        a.targets[1]=rt
+        rt.filterMode=0
+        assert(rt:Create(),"6B mask unavailable")
+        local rti=C["Rendering.RenderTargetIdentifier"]
+        a.mask=rti.op_Implicit(rt)
+        a.output=rti.op_Implicit(a.main)
+        cb=il2cpp.new(C["Rendering.CommandBuffer"])
+        a.cb=cb
+    end
+    cb:Clear()
+    cb:SetRenderTarget(a.mask)
+    cb:ClearRenderTarget(true,true,{r=0,g=0,b=0,a=0})
+    for i,v in ipairs(draws) do
+        local index=(i-1)%7+1
+        local m=a.materials[index]
+        if not m then
+            local sh=C.Shader.Find("psx/unlit/unlit")
+            if not alive(sh) then sh=v.sh end
+            m=il2cpp.new(C.Material,sh)
+            a.materials[index]=m
+            m:SetColor("_Color",{r=index&1,g=(index>>1)&1,b=(index>>2)&1,a=1})
+        end
+        cb:DrawRenderer(v.r,m,v.slot,0)
+    end
+    cb:IssuePluginEventAndData(_hud6_event,1,0)
+    cb:SetRenderTarget(a.output)
+    cb:IssuePluginEventAndData(_hud6_event,2,0)
+    a.cam:AddCommandBuffer(EVENT,cb)
+    a.attached=true;a.signature=signature
+    if not announced then log("6B HUD mask attached, slots="..#draws);announced=true end
+end
 local function sample(swapped)
     local owners={}
     prune(textures,owners);prune(explicit,owners);prune(blocks,owners)
@@ -580,19 +627,29 @@ local function sample(swapped)
         end
         if not post then untilCheck=elapsed+.7;return end
     end
-    local cam,main,depth=post.hudCam,post.mainTex,post.depthBuffer
-    local shader=post.outlinePx
-    if not alive(cam) or not cam.enabled or not cam.gameObject.activeInHierarchy or (cam.cullingMask & 8192)==0 or
-       not alive(main) or not alive(depth) or not main:IsCreated() or not depth:IsCreated() or
-       not alive(shader) or shader.name~="ULTRAKILL/OutlinePx" or not shader.isSupported or
-       C.SystemInfo.supportedRenderTargetCount<2 then
-        release();roots=nil;return
-    end
-    local w,h=main.width,main.height
-    if w<1 or h<1 or w~=depth.width or h~=depth.height then release();return end
-    if ctx and (ctx.cam~=cam or ctx.main~=main or ctx.depth~=depth or ctx.shader~=shader or
-        ctx.width~=w or ctx.height~=h or not ctx.targets[1]:IsCreated() or not ctx.targets[2]:IsCreated()) then
-        release();roots=nil
+    local cam,main,depth,shader,w,h=post.hudCam
+    if legacy then
+        main=post.hudTex
+        if not alive(cam) or not cam.enabled or not alive(main) or not cam.gameObject.activeInHierarchy
+           or (cam.cullingMask & 8192)==0 then release();roots=nil;return end
+        w,h=main.width,main.height
+        if w<1 or h<1 then release();return end
+        if ctx and (ctx.cam~=cam or ctx.main~=main or ctx.width~=w or ctx.height~=h) then release();roots=nil end
+    else
+        cam,main,depth=post.hudCam,post.mainTex,post.depthBuffer
+        shader=post.outlinePx
+        if not alive(cam) or not cam.enabled or not cam.gameObject.activeInHierarchy or (cam.cullingMask & 8192)==0 or
+           not alive(main) or not alive(depth) or not main:IsCreated() or not depth:IsCreated() or
+           not alive(shader) or shader.name~="ULTRAKILL/OutlinePx" or not shader.isSupported or
+           C.SystemInfo.supportedRenderTargetCount<2 then
+            release();roots=nil;return
+        end
+        w,h=main.width,main.height
+        if w<1 or h<1 or w~=depth.width or h~=depth.height then release();return end
+        if ctx and (ctx.cam~=cam or ctx.main~=main or ctx.depth~=depth or ctx.shader~=shader or
+            ctx.width~=w or ctx.height~=h or not ctx.targets[1]:IsCreated() or not ctx.targets[2]:IsCreated()) then
+            release();roots=nil
+        end
     end
     local includeInactive=not roots or elapsed>=untilDiscovery
     if includeInactive then
@@ -637,9 +694,14 @@ local function sample(swapped)
     end
     if not ctx then
         ctx={cam=cam,main=main,depth=depth,shader=shader,width=w,height=h,materials={},targets={},topology={}}
-        allocate(ctx)
+        if not legacy then allocate(ctx) end
     end
     ctx.used=elapsed
+    if legacy then
+        table.sort(parts)
+        record6(ctx,draws,table.concat(parts,","))
+        return
+    end
     local source=post.outlineMat
     if alive(source) then
         local color=source:GetColor("_OutlineColor")
@@ -659,7 +721,7 @@ function on_update(dt)
     elapsed=elapsed+dt
     local events=_take_render_events()
     -- Unity 2021 port uses outlineProcessor, without OutlinePx or CB.Blit.
-    if il2cpp.loader_target=="6B" then return end
+    if legacy and not _hud6_event then return end
     if not events and not ctx and not next(textures) and not next(explicit) and not next(blocks) then return end
     local ok,err=pcall(function()
         local dirty=consume(events)

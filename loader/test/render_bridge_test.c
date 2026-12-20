@@ -152,10 +152,6 @@ int main(){
  ADD("LoadImage",loaded,&T_bool,2,&T_cam,&T_cam);
  push_cls(L,k);lua_setglobal(L,"images");
  lua_pushcfunction(L,render_take);lua_setglobal(L,"take");
-#ifdef ML_GAME_6B
- assert(render_owner==0);
- lua_close(L);return 0;
-#endif
  assert(render_owner>0);
  g_scope.id=render_owner+1;
  run("r:SetPropertyBlock(b);r:SetPropertyBlock(b,2);local q=take();assert(#q==2 and q[1][2]==r and q[1][3]=='@block' and q[1][4]==-1 and q[2][4]==2)");

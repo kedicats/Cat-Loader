@@ -41,4 +41,6 @@ static void render_property_id(lua_State *L,int index){
 
 #ifndef ML_GAME_6B
 #include "hud_surfaces.inc"
+#else
+#include "hud6.inc"
 #endif
