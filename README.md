@@ -22,7 +22,7 @@ Scripts share the host app’s permissions. Only run mods you trust.
 
 The [native bridge](loader/src/modloader.c) connects Lua to IL2CPP. The [built-in scripts](loader/builtin) handle the mod menu, console and other in-game features.
 
-[Source layout and tests](docs/DEVELOPMENT.md) · [Changelog](docs/CHANGELOG.md)
+[Building and testing](docs/DEVELOPMENT.md) · [Changelog](docs/CHANGELOG.md)
 
 ## License
 

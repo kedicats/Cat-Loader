@@ -2,7 +2,6 @@
 -- No typewriter or global text scan. Owned UI follows the native page lifetime.
 local TITLE='Cat Loader - by Mister Cat'
 local TEXT_SCALE=1.10 -- modest emphasis beside the native social links
-local URL='https://example.invalid/local'
 local K,ui={},nil
 local clock,next_try,last_warning=0,0,-10
 local tip_started,tip_finished=nil,false
@@ -39,12 +38,9 @@ local function main_scene()
   -- A stripped getter can return a method closure: do not interpret it as a name.
   return type(scene)~='string'or scene:lower():gsub('[ _-]','')=='mainmenu'
 end
-local function pressed(button)
-  return alive(button)and safe(function()return button:IsPressed()end,false)==true
-end
 local function build()
-  local GO,TMP,Button=cls('UnityEngine.GameObject'),cls('TMPro.TextMeshProUGUI'),cls('UnityEngine.UI.Button')
-  if not GO or not TMP or not Button then return end
+  local GO,TMP=cls('UnityEngine.GameObject'),cls('TMPro.TextMeshProUGUI')
+  if not GO or not TMP then return end
   local root=safe(function()return GO.Find('Canvas/Main Menu (1)')end)
   if not active(root)then return end
   local left=safe(function()return root.transform:Find('LeftSide').gameObject end)
@@ -52,7 +48,7 @@ local function build()
   local source=panel and safe(function()return panel.transform:Find('Text (2)').gameObject:GetComponent(TMP)end)
   if not active(left)or not alive(panel)or not source then return end
   local font=safe(function()return source.font end);if not font then return end
-  ui={root=root,left=left,panel=panel,owned={},gap=math.ceil(28*TEXT_SCALE),visible=false,link_down=false,next_paint=0}
+  ui={root=root,left=left,panel=panel,owned={},gap=math.ceil(28*TEXT_SCALE),visible=false,next_paint=0}
   local function go(name)
     local item=il2cpp.new(GO,'ML_Credit_'..name);ui.owned[#ui.owned+1]=item;return item
   end
@@ -77,15 +73,6 @@ local function build()
   place(row,left,x,y,math.max(420,width),ui.gap,vector(pr.anchorMin),vector(pr.anchorMax))
   ui.font_size=math.min(20,math.max(16,tonumber(safe(function()return source.fontSize end,20))or 20))*TEXT_SCALE
   local _,label=text('Label',TITLE,0,math.max(360,width),{.23,1,.35,1});ui.label=label
-  local measured=safe(function()return label.preferredWidth end)
-  if type(measured)~='number'or measured<=0 then measured=#TITLE*ui.font_size*.56 end
-  -- Two normal character spaces between credit and community link.
-  local link_x=measured+ui.font_size*1.12
-  local link,link_text=text('Discord','<u>Discord</u>',link_x,ui.font_size*5,{.23,1,.35,1})
-  ui.link_label=link_text
-  link_text.raycastTarget=true
-  ui.link=link:AddComponent(Button);ui.link.targetGraphic=link_text
-  ui.link.transition=0 -- fresh Button; no copied native onClick callbacks
   -- Private glow material when the menu SDF shader supports it. Breathing text
   -- stays readable when a shader variant strips glow support.
   local shared=safe(function()return source.fontSharedMaterial end)
@@ -94,7 +81,6 @@ local function build()
     ui.owned[#ui.owned+1]=material
     -- Keep the credit's material independent of changes by other text mods.
     label.fontSharedMaterial=material
-    link_text.fontSharedMaterial=material
     if safe(function()return material:HasProperty('_GlowColor')end,false)==true then
       safe(function()
         material:EnableKeyword('GLOW_ON');material:SetColor('_GlowColor',{.23,1,.35,.55})
@@ -138,18 +124,13 @@ local function update(dt)
       ui.tip_label.color={.8,.93,.81,math.min(1,elapsed/.16,(4.8-elapsed)/.45)}
     end
   end
-  if not visible then ui.link_down=false;return end
-  local down=pressed(ui.link)
-  if down and not ui.link_down then
-    local app=cls('UnityEngine.Application');if app then app.OpenURL(URL)end
-  end
-  ui.link_down=down
+  if not visible then return end
   if clock>=ui.next_paint then
     ui.next_paint=clock+1/30
     local pulse=(math.sin(clock*math.pi*.65)+1)*.5
     -- Animate the RGB tint as well as opacity, like the original blue pulse.
     local color={.23+.32*pulse,.82+.18*pulse,.35+.30*pulse,.76+.24*pulse}
-    ui.label.color=color;ui.link_label.color=color
+    ui.label.color=color
   end
 end
 function on_start()

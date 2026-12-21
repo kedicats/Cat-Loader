@@ -1,8 +1,7 @@
 /build/
 /out/
 /toolchain/
-/validation/*
-!/validation/.gitkeep
+/validation/
 /loader/out/
 /loader/validation/
 __pycache__/

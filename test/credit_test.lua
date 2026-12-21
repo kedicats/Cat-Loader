@@ -63,17 +63,15 @@ local function fixture(opt)
   d.env=env;return d
 end
 local function group(name,fn)fn();groups=groups+1;print('PASS '..name)end
-group('8c2 intro: Mister Cat credit and matching green link balanced with native social text',function()
+group('8c2 intro: Mister Cat credit balanced with native social text',function()
   local d=fixture{intro=true};d:tick()
   local credit=assert(d.objects.ML_Credit_Label,'credit missing during intro')
   local tip=assert(d.objects.ML_Credit_ModsHint)
   check(tip.activeInHierarchy and tip.components['TMPro.TextMeshProUGUI'].text=='Manage mods in OPTIONS > MODS')
   local label=credit.components['TMPro.TextMeshProUGUI'];check(label.text=='Cat Loader - by Mister Cat')
   check(label.color[2]>label.color[1]and label.color[2]>label.color[3],'credit is not green')
-  local link=d.objects.ML_Credit_Discord.components['TMPro.TextMeshProUGUI'];check(link.text=='<u>Discord</u>')
-  check(label.fontSize>=20 and label.fontSize<=20*1.15 and link.fontSize==label.fontSize,
-    'credit/link must stay near native social text size')
-  for i=1,4 do check(link.color[i]==label.color[i],'link tint/pulse differs from credit')end
+  check(label.fontSize>=20 and label.fontSize<=20*1.15,
+    'credit must stay near native social text size')
   local row=d.objects.ML_Credit_Row;check(row.transform.parent==d.left.transform,'credit parent must follow native page')
   local function xy(v)return v.x or v[1],v.y or v[2]end
   local x,y=xy(row.transform.anchoredPosition);local px,py=xy(d.panel.transform.anchoredPosition)
@@ -98,21 +96,21 @@ group('hold and cancel preserve the credit; native page hide and re-entry; no st
   d.root:SetActive(true);d:tick();check(row.activeInHierarchy,'credit did not return')
   d:stop()
 end)
-group('Discord opens exact community URL once per press and never copies native callbacks',function()
-  local d=fixture();d:tick();d.pressed.ML_Credit_Discord=true
-  for i=1,20 do d:tick()end;check(#d.urls==1 and d.urls[1]=='https://example.invalid/local')
-  d.pressed.ML_Credit_Discord=false;d:tick();d.pressed.ML_Credit_Discord=true;d:tick();check(#d.urls==2)
-  d.root:SetActive(false);d:tick();check(#d.urls==2);d:stop()
+group('credit leaves the native social buttons alone and opens no links',function()
+  local d=fixture();d:tick()
+  check(not d.objects.ML_Credit_Discord)
+  check(d.objects.Discord.transform.parent==d.panel.transform)
+  d.pressed.Discord=true
+  for i=1,20 do d:tick()end
+  check(#d.urls==0);d:stop()
 end)
 group('bounded pulse; scene change destroys owned UI; layout restored and partial construction cleans up',function()
   local d=fixture();d:tick();local label=d.objects.ML_Credit_Label.components['TMPro.TextMeshProUGUI'];local lo,hi=1,0
   local dark,light={1,1,1},{0,0,0}
-  local link=d.objects.ML_Credit_Discord.components['TMPro.TextMeshProUGUI']
   for i=1,180 do
     d:tick(.033);local a=label.color[4];lo=math.min(lo,a);hi=math.max(hi,a)
     for c=1,3 do dark[c]=math.min(dark[c],label.color[c]);light[c]=math.max(light[c],label.color[c])end
     check(label.color[2]>label.color[1]and label.color[2]>label.color[3],'transition left the green palette')
-    for c=1,4 do check(label.color[c]==link.color[c],'link must share green pulse throughout animation')end
   end
   check(lo>=.7 and hi<=1 and hi-lo>.1,'pulse absent or flashes too deeply')
   check(light[1]-dark[1]>.25 and light[2]-dark[2]>.12 and light[3]-dark[3]>.25,

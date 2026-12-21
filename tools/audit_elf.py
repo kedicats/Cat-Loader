@@ -20,6 +20,7 @@ def verify_elf():
     report={'passed':True,'machine':'AArch64','type':'DYN','load_alignment':16384,'load_segments':len(loads),
         'stack_executable':False,'relro':True,'bind_now':True,'constructor_init_array':True,
         'needed':needed,'device_execution':False,'sha256':hashlib.sha256(data).hexdigest()}
+    (ROOT/'validation').mkdir(exist_ok=True)
     (ROOT/'validation/elf_audit.json').write_text(json.dumps(report,indent=2)+'\n')
     return report
 if __name__=='__main__':

@@ -118,6 +118,7 @@ def main():
             'game':args.game,
             'source_sha256':{os.path.relpath(p,ROOT):hashlib.sha256(p.read_bytes()).hexdigest()
                              for p in sorted((ROOT/'loader').rglob('*'))if p.is_file()}}
+    (ROOT/'validation').mkdir(exist_ok=True)
     (ROOT/'validation/arm64_build.json').write_text(json.dumps(report,indent=2)+'\n')
     (ROOT/'validation/arm64_build_warnings.txt').write_text(''.join(warnings))
     print(json.dumps({k:report[k]for k in ('target','binary_bytes','sha256','compiled_sources','android_tested','game')},indent=2))

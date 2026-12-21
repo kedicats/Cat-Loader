@@ -45,4 +45,5 @@ for workload,width in [('noop',64),('bridge',8),('bridge',64),('bridge',256),('a
 assert source_hashes=={str(s.relative_to(ROOT)):hashlib.sha256(s.read_bytes()).hexdigest()
                       for s in sorted((ROOT/'loader').rglob('*'))if s.is_file()},'Runtime source changed during measurement'
 report={'scope':'Host native/Lua bridge; not Android FPS. Same callbacks and work, no frame dropping. Median of repeated process runs, microseconds for all mods in one frame.','results':results,'android_tested':False,'pinned_cpu':cpu,'source_sha256':source_hashes}
+(ROOT/'validation').mkdir(exist_ok=True)
 (ROOT/'validation/benchmark.json').write_text(json.dumps(report,indent=2)+'\n')
