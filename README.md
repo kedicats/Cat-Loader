@@ -27,3 +27,5 @@ The [native bridge](loader/src/modloader.c) connects Lua to IL2CPP. The [built-i
 ## License
 
 Copyright © 2026 Mister Cat. Cat Loader is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). [Third-party components](third_party/NOTICE.md) retain their own licenses.
+
+Additional attribution and origin-marking terms under GPLv3 Sections 7(b) and 7(c) apply to Cat Loader material copyrighted by Mister Cat. See [ATTRIBUTION.md](ATTRIBUTION.md).
