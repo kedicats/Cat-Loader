@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Mister Cat.
+// Licensed under GNU GPL version 3 only; additional terms under Sections 7(b)
+// and 7(c) apply to material copyrighted by Mister Cat. See ATTRIBUTION.md.
+
 // Ultrakill Cat Loader 1.8; full startup, no selectable stages.
 // Based on supplied v0.11.3 C source; compatible Lua/IL2CPP API retained.
 
